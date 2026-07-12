@@ -1,0 +1,84 @@
+/**
+ * -----------------------------------------------------------------------------
+ * WallpaperHub
+ * File        : 20_Repository_Drive.gs
+ * Description : Repository for reading categories and wallpaper assets.
+ * -----------------------------------------------------------------------------
+ */
+class DriveRepository {
+  static getRootFolder() {
+    return DriveApp.getFolderById(CONFIGURATION.drive.rootFolderId);
+  }
+
+  static getCategoriesFolder() {
+    const folders = this.getRootFolder().getFoldersByName(
+      CONFIGURATION.drive.categoriesFolderName
+    );
+
+    if (!folders.hasNext()) throw new Error('Categories folder not found.');
+    return folders.next();
+  }
+
+  static getCategories() {
+    const iterator = this.getCategoriesFolder().getFolders();
+    const categories = [];
+
+    while (iterator.hasNext()) {
+      const folder = iterator.next();
+
+      categories.push(
+        new Category(
+          DriveRepository.createCategoryId(folder.getName()),
+          folder.getName(),
+          folder.getName(),
+          folder.getId()
+        )
+      );
+    }
+
+    categories.sort((a, b) => a.displayName.localeCompare(b.displayName));
+    return categories;
+  }
+
+  static getCategory(categoryId) {
+    const categories = this.getCategories();
+
+    for (const category of categories) {
+      if (category.id === categoryId) return category;
+    }
+
+    return null;
+  }
+
+  static getWallpaperAssets(category) {
+    const folders = this.getCategoriesFolder().getFoldersByName(category.folderName);
+
+    if (!folders.hasNext())
+      throw new Error('Category folder not found: ' + category.folderName);
+
+    const files = folders.next().getFiles();
+    const assets = [];
+
+    while (files.hasNext()) {
+      const file = files.next();
+
+      assets.push(
+        new WallpaperAsset(
+          file.getId(),
+          file.getName(),
+          category.id,
+          'https://drive.google.com/uc?export=download&id=' + file.getId(),
+          file.getDateCreated(),
+          file.getLastUpdated()
+        )
+      );
+    }
+
+    assets.sort((a, b) => a.fileName.localeCompare(b.fileName));
+    return assets;
+  }
+
+  static createCategoryId(folderName) {
+    return folderName.trim().toLowerCase().replace(/\s+/g, '_');
+  }
+}

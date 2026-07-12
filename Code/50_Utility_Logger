@@ -1,0 +1,4 @@
+class ApplicationLogger{
+  static info(message){ Logger.log(message); }
+  static error(message){ Logger.log("ERROR: "+message); }
+}

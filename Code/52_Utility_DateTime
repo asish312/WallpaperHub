@@ -1,0 +1,4 @@
+class DateTime{
+  static now(){ return new Date(); }
+  static isoNow(){ return new Date().toISOString(); }
+}

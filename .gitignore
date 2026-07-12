@@ -1,0 +1,26 @@
+.vs/
+*.suo
+*.user
+*.userosscache
+*.sln.docstates
+
+# Build folders
+[Bb]in/
+[Oo]bj/
+Debug/
+Release/
+
+# Test results
+TestResults/
+
+# Visual Studio Code
+.vscode/
+
+# Rider
+.idea/
+
+# NuGet
+*.nupkg
+
+# Resharper
+_ReSharper*/

@@ -1,0 +1,49 @@
+class CategoryService {
+
+  static getCategories() {
+    return DriveRepository.getCategories();
+  }
+
+  static getActiveCategory(profileId = "default") {
+
+    const state = StateRepository.load(profileId);
+
+    let category = DriveRepository.getCategory(state.activeCategoryId);
+
+    if (category) {
+      return category;
+    }
+
+    const categories = DriveRepository.getCategories();
+
+    if (categories.length === 0) {
+      throw new Error("No categories found.");
+    }
+
+    state.activeCategoryId = categories[0].id;
+
+    StateRepository.save(profileId, state);
+
+    return categories[0];
+
+  }
+
+  static setActiveCategory(profileId = "default", categoryId) {
+
+    const category = DriveRepository.getCategory(categoryId);
+
+    if (!category) {
+      throw new Error("Category not found.");
+    }
+
+    const state = StateRepository.load(profileId);
+
+    state.activeCategoryId = category.id;
+
+    StateRepository.save(profileId, state);
+
+    return category;
+
+  }
+
+}

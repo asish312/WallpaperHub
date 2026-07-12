@@ -1,0 +1,7 @@
+class Validator{
+  static notEmpty(value,name){
+    if(value===null||value===undefined||value===""){
+      throw new Error(name+" cannot be empty.");
+    }
+  }
+}

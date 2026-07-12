@@ -1,0 +1,41 @@
+class RotationService {
+static getNextWallpaper(profileId = "default", category) {
+
+    const state = StateRepository.load(profileId);
+
+    const assets = DriveRepository.getWallpaperAssets(category);
+
+    if (assets.length === 0) {
+
+        throw new Error(
+            "No wallpapers found in category: " +
+            category.displayName
+        );
+
+    }
+
+    let index = 0;
+
+    const lastId = state.lastPlayed[category.id];
+
+    if (lastId) {
+
+        const currentIndex =
+            assets.findIndex(asset => asset.id === lastId);
+
+        if (currentIndex >= 0) {
+            index = (currentIndex + 1) % assets.length;
+        }
+
+    }
+
+    const asset = assets[index];
+
+    state.lastPlayed[category.id] = asset.id;
+
+    StateRepository.save(profileId, state);
+
+    return asset;
+
+}
+}

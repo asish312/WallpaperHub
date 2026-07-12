@@ -1,0 +1,22 @@
+class ScheduleService {
+
+    static getMode(profileId = "default") {
+
+        return StateRepository
+            .load(profileId)
+            .mode;
+
+    }
+
+    static setMode(profileId = "default", mode) {
+
+        const state =
+            StateRepository.load(profileId);
+
+        state.mode = mode;
+
+        StateRepository.save(profileId, state);
+
+    }
+
+}
