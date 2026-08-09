@@ -44,7 +44,7 @@
  * to ensure end-to-end functionality without using the web API.
  */
 function testBackend() {
-  const profileId = 'rocky_iphone';
+  const profileId = 'baba_iphone';
 
   Logger.log('==================================================');
   Logger.log('WallpaperHub Backend Validation');
@@ -176,6 +176,34 @@ function testCategoryResolver() {
   Logger.log(CategoryResolver.resolve('rocky_iphone', 'travel'));
 }
 
+/**
+ * Tests Drive repository wallpaper discovery, including nested category folders.
+ */
+function testDriveRepository() {
+  const categories = DriveRepository.getCategories();
+
+  Logger.log('===== Drive Repository Categories =====');
+  categories.forEach((category) => {
+    Logger.log(category.displayName + ' (' + category.folderName + ')');
+  });
+
+  const category =
+    DriveRepository.getCategory('spiritual') ||
+    (categories.length > 0 ? categories[0] : null);
+
+  if (!category) {
+    Logger.log('No categories available to test.');
+    return;
+  }
+
+  Logger.log('===== Wallpaper Assets for ' + category.displayName + ' =====');
+  const assets = DriveRepository.getWallpaperAssets(category);
+  Logger.log('Asset count: ' + assets.length);
+
+  assets.forEach((asset) => {
+    Logger.log(asset.fileName + ' | ' + asset.downloadUrl);
+  });
+}
 
 
 
