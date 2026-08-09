@@ -97,6 +97,8 @@ Wallpaper Library
 └── Archive
 ```
 
+Category folders are scanned recursively. Images may be stored directly inside a category or at any nesting depth below it. Nested folder names require no Google Sheet or application configuration.
+
 ------------------------------------------------------------------------
 
 # 5. Google Sheet
