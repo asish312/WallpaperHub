@@ -51,17 +51,18 @@ class DriveRepository {
   }
 
   static getWallpaperAssets(category) {
-    const folders = this.getCategoriesFolder().getFoldersByName(category.folderName);
+    const folders = this.getCategoriesFolder().getFoldersByName(
+      category.folderName
+    );
 
-    if (!folders.hasNext())
+    if (!folders.hasNext()) {
       throw new Error('Category folder not found: ' + category.folderName);
+    }
 
-    const files = folders.next().getFiles();
+    const files = this.getWallpaperFiles(folders.next());
     const assets = [];
 
-    while (files.hasNext()) {
-      const file = files.next();
-
+    for (const file of files) {
       assets.push(
         new WallpaperAsset(
           file.getId(),
@@ -76,6 +77,37 @@ class DriveRepository {
 
     assets.sort((a, b) => a.fileName.localeCompare(b.fileName));
     return assets;
+  }
+
+  static getWallpaperFiles(categoryFolder) {
+    const pendingFolders = [categoryFolder];
+    const imageFiles = [];
+
+    while (pendingFolders.length > 0) {
+      const folder = pendingFolders.pop();
+      const files = folder.getFiles();
+
+      while (files.hasNext()) {
+        const file = files.next();
+
+        if (
+          file
+            .getMimeType()
+            .toLowerCase()
+            .startsWith('image/')
+        ) {
+          imageFiles.push(file);
+        }
+      }
+
+      const childFolders = folder.getFolders();
+
+      while (childFolders.hasNext()) {
+        pendingFolders.push(childFolders.next());
+      }
+    }
+
+    return imageFiles;
   }
 
   static createCategoryId(folderName) {
