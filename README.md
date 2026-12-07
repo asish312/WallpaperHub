@@ -25,7 +25,7 @@ AI is **off by default**. When explicitly enabled, WallpaperHub can:
 2. Send selected image bytes to a configured vision provider.
 3. Generate searchable descriptions, visual tags, scene, mood, palette, orientation and neutral usage suggestions.
 4. Save suggestions to an AI catalogue with a human-review state.
-5. Search approved catalogue entries.
+5. Search approved catalogue entries, including owner-assigned person tags from the People directory.
 6. Let an authenticated agent preview, reserve and confirm a wallpaper selection.
 7. Record explicit favourites, skips and avoid feedback.
 
@@ -63,7 +63,7 @@ flowchart TD
 ## First-time AI setup
 
 1. Deploy or update the Apps Script project with the new `Code/` files.
-2. Run `WALLPAPERHUB_INITIALIZE_AI()` once from the Apps Script editor. It creates `SystemConfig`, `AI_Job_Queue`, `AI_Asset_Catalog` and `AI_Feedback`. All AI and agent flags are seeded disabled.
+2. Run `WALLPAPERHUB_INITIALIZE_AI()` once from the Apps Script editor. It creates `SystemConfig`, `AI_Job_Queue`, `AI_Asset_Catalog`, `AI_Feedback` and an owner-managed `People` directory. All AI and agent flags are seeded disabled.
 3. Add the API key for the chosen provider in Script Properties. For example: `WALLPAPERHUB_GEMINI_API_KEY`.
 4. Set `AI_ENABLED`, `AI_IMAGE_ANALYSIS_ENABLED` and `AI_EXTERNAL_PROCESSING_CONSENT` to TRUE in `SystemConfig`. Set `AI_PROVIDER` and `AI_MODEL`.
 5. Run `WALLPAPERHUB_ENQUEUE_AI_INDEX()`, then `WALLPAPERHUB_PROCESS_AI_QUEUE()` in bounded batches.
@@ -99,7 +99,7 @@ See [OpenAPI contract](docs/openapi/wallpaperhub-agent-api.yaml).
 
 - Never put API keys or agent tokens in Google Sheets or source files.
 - Image bytes leave Google Drive only when both AI and external-processing consent flags are enabled and an indexing job is run.
-- Image analysis must not identify people or infer names, relationships or sensitive attributes. Person labels, if added in future, must be explicitly assigned by the owner.
+- Image analysis must not identify people or infer names, relationships or sensitive attributes. Person labels are entered by the owner in the People directory and assigned manually to catalogue rows.
 - Agent API access requires `AGENT_API_ENABLED` and the Script Property `WALLPAPERHUB_AGENT_API_TOKEN`.
 - Agent writes require the separate `AGENT_WRITE_ENABLED` flag.
 - The existing legacy GET endpoints are retained for compatibility. Review Apps Script deployment access settings; the new agent token does not retroactively secure legacy GET routes.
