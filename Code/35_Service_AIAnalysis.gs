@@ -1,0 +1,218 @@
+/**
+ * WallpaperHub image intelligence.
+ * AI is deliberately off by default. Indexing is a separate, explicit job and
+ * never runs during the legacy action=next request.
+ */
+class WallpaperAIService {
+  static getDefaultConfigRows() {
+    return [
+      ["AI_ENABLED", "FALSE", "BOOLEAN", "Master switch for all AI-assisted features."],
+      ["AI_IMAGE_ANALYSIS_ENABLED", "FALSE", "BOOLEAN", "Allow visual analysis of library images."],
+      ["AI_EXTERNAL_PROCESSING_CONSENT", "FALSE", "BOOLEAN", "Explicit consent to send image bytes to the configured AI provider."],
+      ["AI_PROVIDER", "GEMINI", "STRING", "Provider: GEMINI, OPENAI or ANTHROPIC."],
+      ["AI_MODEL", "", "STRING", "Provider model identifier; keep this configurable."],
+      ["AI_MAX_IMAGE_BYTES", "4194304", "NUMBER", "Maximum image size sent to the provider."],
+      ["AI_BATCH_SIZE", "5", "NUMBER", "Maximum images per background processing batch."],
+      ["AI_MIN_CONFIDENCE", "0.80", "NUMBER", "Confidence threshold for optional metadata auto-approval."],
+      ["AI_AUTO_APPROVE_METADATA", "FALSE", "BOOLEAN", "Allow high-confidence metadata to become searchable without human review."],
+      ["AI_REANALYZE_AFTER_DAYS", "90", "NUMBER", "Re-analysis interval when a Drive image changes or metadata becomes stale."],
+      ["AI_MAX_RETRIES", "3", "NUMBER", "Maximum attempts before a job is left failed for review."],
+      ["AGENT_API_ENABLED", "FALSE", "BOOLEAN", "Enable authenticated agent-facing REST tools."],
+      ["AGENT_WRITE_ENABLED", "FALSE", "BOOLEAN", "Allow agents to record feedback or change preferences."],
+      ["AGENT_REQUIRE_CONFIRMATION", "TRUE", "BOOLEAN", "Require explicit confirmation before device-changing actions."],
+      ["AI_SEARCH_ENABLED", "FALSE", "BOOLEAN", "Enable catalog search using reviewed AI metadata."]
+    ];
+  }
+
+  static getConfig() {
+    return SettingsRepository.getSystemConfig();
+  }
+
+  static getStatus() {
+    const c = this.getConfig();
+    const provider = String(c.AI_PROVIDER || "GEMINI").toUpperCase();
+    const keyProperty = "WALLPAPERHUB_" + provider + "_API_KEY";
+    return {
+      aiEnabled: c.AI_ENABLED === true,
+      imageAnalysisEnabled: c.AI_IMAGE_ANALYSIS_ENABLED === true,
+      externalProcessingConsent: c.AI_EXTERNAL_PROCESSING_CONSENT === true,
+      searchEnabled: c.AI_SEARCH_ENABLED === true,
+      agentApiEnabled: c.AGENT_API_ENABLED === true,
+      agentWriteEnabled: c.AGENT_WRITE_ENABLED === true,
+      provider: provider,
+      model: String(c.AI_MODEL || ""),
+      apiKeyConfigured: Boolean(PropertiesService.getScriptProperties().getProperty(keyProperty)),
+      supportedProviders: AIProviderFactory.supportedProviders(),
+      setupRequired: !SpreadsheetApp.getActiveSpreadsheet()
+    };
+  }
+
+  static initialize() {
+    const result = AIRepository.ensureSchema();
+    return {
+      success: true,
+      message: "AI schema is ready. All AI and agent flags remain disabled until explicitly enabled in SystemConfig.",
+      sheets: result.sheets
+    };
+  }
+
+  static assertImageAnalysisEnabled(config) {
+    if (config.AI_ENABLED !== true) throw new Error("AI is disabled in SystemConfig.");
+    if (config.AI_IMAGE_ANALYSIS_ENABLED !== true) throw new Error("AI_IMAGE_ANALYSIS_ENABLED is disabled.");
+    if (config.AI_EXTERNAL_PROCESSING_CONSENT !== true) {
+      throw new Error("External image processing requires explicit AI_EXTERNAL_PROCESSING_CONSENT.");
+    }
+  }
+
+  static buildImagePrompt(fileName, categoryId) {
+    return [
+      "Analyse this wallpaper image for a private personal wallpaper library.",
+      "Return one JSON object with keys: description, tags, scene, mood, palette, orientation, peopleCount, suggestedCategories, suitableMoments, qualityNotes, confidence.",
+      "description: concise literal description of visible content, maximum 240 characters.",
+      "tags: up to 15 useful visual search tags. scene, mood, palette and orientation: short values.",
+      "peopleCount: approximate visible count or null. Never identify a person, infer a name, relationship, age, ethnicity, health, religion or other sensitive trait.",
+      "suggestedCategories: suggestions only; do not claim that the user or a person has approved them.",
+      "suitableMoments: neutral contexts such as morning, focus, evening, travel memory or celebration, only when visually supported.",
+      "qualityNotes: composition, legibility, resolution suitability or visible image-quality problems.",
+      "confidence: a number from 0 to 1 for the overall usefulness of the metadata.",
+      "Do not infer personal identity or private facts. Do not identify faces. Do not infer the user's mood.",
+      "Filename: " + fileName,
+      "Current Drive category: " + categoryId,
+      "Return valid JSON only. Do not include markdown fences."
+    ].join("\n");
+  }
+
+  static enqueueLibraryIndex() {
+    const config = this.getConfig();
+    this.assertImageAnalysisEnabled(config);
+    const categories = DriveRepository.getCategories();
+    let scanned = 0;
+    let queued = 0;
+    let skippedRecent = 0;
+    const reanalyseDays = Math.max(1, Number(config.AI_REANALYZE_AFTER_DAYS) || 90);
+    const now = Date.now();
+
+    categories.forEach(category => {
+      if (!SettingsRepository.isCategoryEnabled(category.id)) return;
+      const assets = DriveRepository.getWallpaperAssets(category);
+      assets.forEach(asset => {
+        scanned++;
+        const existing = AIRepository.getCatalogRecord(asset.id);
+        if (existing) {
+          const lastAnalysed = existing.values[6] ? new Date(existing.values[6]).getTime() : 0;
+          const sameModified = String(existing.values[5] || "") === String(asset.modifiedDate || "");
+          const fresh = sameModified && lastAnalysed && (now - lastAnalysed) < reanalyseDays * 86400000;
+          if (fresh) { skippedRecent++; return; }
+        }
+        if (AIRepository.enqueue({
+          fileId: asset.id, fileName: asset.fileName,
+          mimeType: "image/unknown", categoryId: category.id
+        })) queued++;
+      });
+    });
+    return { scanned: scanned, queued: queued, skippedRecent: skippedRecent };
+  }
+
+  static processQueue() {
+    const config = this.getConfig();
+    this.assertImageAnalysisEnabled(config);
+    const lock = LockService.getScriptLock();
+    if (!lock.tryLock(5000)) throw new Error("Another AI indexing batch is already running.");
+
+    const limit = Math.max(1, Math.min(10, Number(config.AI_BATCH_SIZE) || 5));
+    const maxBytes = Math.max(1024, Number(config.AI_MAX_IMAGE_BYTES) || 4194304);
+    const maxRetries = Math.max(1, Number(config.AI_MAX_RETRIES) || 3);
+    const jobs = AIRepository.getPendingJobs(limit);
+    const summary = { processed: 0, approved: 0, pendingReview: 0, failed: 0 };
+
+    try {
+      jobs.forEach(job => {
+        const attempts = job.attempts + 1;
+        AIRepository.updateJob(job.rowNumber, "PROCESSING", attempts, "");
+        try {
+          const file = DriveApp.getFileById(job.fileId);
+          const blob = file.getBlob();
+          const bytes = blob.getBytes();
+          if (!String(blob.getContentType() || "").toLowerCase().startsWith("image/")) {
+            throw new Error("Unsupported non-image asset.");
+          }
+          if (bytes.length > maxBytes) {
+            throw new Error("Image exceeds AI_MAX_IMAGE_BYTES. Resize the image or increase the configured limit.");
+          }
+          const result = AIProviderFactory.analyzeImage(
+            blob, this.buildImagePrompt(file.getName(), job.categoryId), config
+          );
+          const confidence = Math.max(0, Math.min(1, Number(result.confidence) || 0));
+          const autoApprove = config.AI_AUTO_APPROVE_METADATA === true &&
+            confidence >= (Number(config.AI_MIN_CONFIDENCE) || 0.8);
+          const tags = Array.isArray(result.tags) ? result.tags.slice(0, 15) : [];
+          const saved = AIRepository.upsertCatalog({
+            fileId: file.getId(), fileName: file.getName(), mimeType: blob.getContentType(),
+            categoryId: job.categoryId, createdAt: file.getDateCreated(),
+            modifiedAt: file.getLastUpdated(), analysedAt: new Date(),
+            provider: String(config.AI_PROVIDER || ""), model: String(config.AI_MODEL || ""),
+            reviewStatus: autoApprove ? "APPROVED" : "PENDING_REVIEW",
+            confidence: confidence, description: String(result.description || "").slice(0, 240),
+            tags: tags, scene: String(result.scene || ""), mood: String(result.mood || ""),
+            palette: String(result.palette || ""), orientation: String(result.orientation || ""),
+            peopleCount: result.peopleCount === null || result.peopleCount === undefined ? null : Number(result.peopleCount),
+            suggestedCategories: Array.isArray(result.suggestedCategories) ? result.suggestedCategories.slice(0, 10) : [],
+            suitableMoments: Array.isArray(result.suitableMoments) ? result.suitableMoments.slice(0, 10) : [],
+            qualityNotes: String(result.qualityNotes || "").slice(0, 500), metadata: result
+          });
+          AIRepository.updateJob(job.rowNumber, "COMPLETE", attempts, "");
+          summary.processed++;
+          if (saved.reviewStatus === "APPROVED") summary.approved++;
+          else summary.pendingReview++;
+        } catch (error) {
+          AIRepository.updateJob(job.rowNumber, attempts >= maxRetries ? "FAILED" : "PENDING", attempts, String(error.message || error).slice(0, 800));
+          summary.failed++;
+        }
+      });
+      return summary;
+    } finally {
+      lock.releaseLock();
+    }
+  }
+
+  static search(query, limit) {
+    const config = this.getConfig();
+    if (config.AI_ENABLED !== true || config.AI_SEARCH_ENABLED !== true) {
+      throw new Error("AI metadata search is disabled in SystemConfig.");
+    }
+    return AIRepository.searchApproved(query, limit);
+  }
+
+  static getPreview(fileId) {
+    const record = AIRepository.getCatalogRecord(fileId);
+    if (!record || String(record.values[9] || "").toUpperCase() !== "APPROVED") {
+      throw new Error("Wallpaper is not available in the approved AI catalog.");
+    }
+    const file = DriveApp.getFileById(fileId);
+    return {
+      fileId: file.getId(),
+      fileName: file.getName(),
+      mimeType: file.getMimeType(),
+      thumbnailUrl: "https://drive.google.com/thumbnail?id=" + encodeURIComponent(file.getId()) + "&sz=w1200",
+      downloadUrl: "https://drive.google.com/uc?export=download&id=" + encodeURIComponent(file.getId()),
+      description: record.values[11],
+      tags: AIRepository.parseJsonCell(record.values[12]),
+      categoryId: record.values[3]
+    };
+  }
+
+  static recordFeedback(payload) {
+    const config = this.getConfig();
+    if (config.AGENT_WRITE_ENABLED !== true) throw new Error("Agent write operations are disabled.");
+    const allowed = ["FAVOURITE", "SKIP", "AVOID", "NOT_RELEVANT"];
+    const feedback = String(payload.feedback || "").toUpperCase();
+    if (allowed.indexOf(feedback) < 0) throw new Error("Unsupported feedback value.");
+    AIRepository.addFeedback(
+      String(payload.profileId || "default"),
+      String(payload.fileId || ""),
+      feedback,
+      String(payload.note || "").slice(0, 300)
+    );
+    return { saved: true };
+  }
+}
