@@ -56,7 +56,7 @@ Returns provider, model and flag status. It never returns API keys or the agent 
 
 ### searchWallpapers
 
-Searches only approved metadata.
+Searches only approved metadata, including owner-assigned people tags. The People directory expands Person IDs to configured display names.
 
 ```json
 {
@@ -71,7 +71,7 @@ Search is currently metadata/keyword based. Semantic vector retrieval is a futur
 
 ### previewWallpaper
 
-Returns a Drive thumbnail/download URL and approved metadata for a catalogue file.
+Returns a Drive thumbnail/download URL, approved metadata and any owner-assigned people tags for a catalogue file.
 
 ```json
 {
