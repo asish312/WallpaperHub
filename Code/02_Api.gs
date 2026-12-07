@@ -47,8 +47,20 @@ function doPost(e) {
   const rawBody = e && e.postData && e.postData.contents;
   if (!rawBody) return doGet(e);
 
+  const contentType = String(e.postData.type || "").toLowerCase();
+  if (contentType && contentType.indexOf("application/json") !== 0) return doGet(e);
+
   try {
     const payload = JSON.parse(rawBody);
+    const agentActions = [
+      "capabilities", "aiStatus", "searchWallpapers", "previewWallpaper",
+      "reserveWallpaper", "confirmWallpaperApplied", "recordFeedback",
+      "indexLibrary", "processAiQueue"
+    ];
+    if (agentActions.indexOf(String(payload.action || "")) < 0) {
+      const parameters = Object.assign({}, (e && e.parameter) || {}, payload);
+      return doGet({ parameter: parameters });
+    }
     const result = WallpaperAgentApi.dispatch(payload);
     return ResponseBuilder.success(result);
   } catch (exception) {
