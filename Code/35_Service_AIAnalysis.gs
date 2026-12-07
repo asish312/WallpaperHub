@@ -319,7 +319,3 @@ class WallpaperAIService {
 }
 
 
-/** Apps Script editor / time-trigger entry point for queued AI image analysis. */
-function WALLPAPERHUB_PROCESS_AI_QUEUE() {
-  return WallpaperAIService.processQueue();
-}
