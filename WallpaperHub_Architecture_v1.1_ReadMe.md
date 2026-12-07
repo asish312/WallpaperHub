@@ -156,6 +156,7 @@ AI-enabled setup creates:
 - `AI_Job_Queue`
 - `AI_Asset_Catalog`
 - `AI_Feedback`
+- `People` (owner-defined person labels and optional profile mapping)
 
 ### Script Properties
 
@@ -197,7 +198,7 @@ For very large libraries or concurrent devices, move queue/catalogue persistence
 
 - External image analysis is opt-in.
 - AI does not identify people or infer names, relationships or sensitive traits.
-- AI results are untrusted suggestions and are not searchable until approved unless owner explicitly enables auto-approval.
+- AI results are untrusted suggestions and are not searchable until approved unless owner explicitly enables auto-approval. Person labels remain owner-assigned in the People directory and catalogue.
 - Agent API access and agent writes have separate flags.
 - The new token does not protect existing legacy GET endpoints; Apps Script deployment access must be configured appropriately.
 - The committed configuration workbook should be checked for private profile values and identifiers before keeping the repository public.
