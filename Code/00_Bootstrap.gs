@@ -207,3 +207,19 @@ function testDriveRepository() {
 
 
 
+
+
+/** One-time AI schema setup. All AI and agent flags are seeded disabled. */
+function WALLPAPERHUB_INITIALIZE_AI() {
+  return WallpaperAIService.initialize();
+}
+
+/** Scan Drive and enqueue eligible images. Does not call an AI provider. */
+function WALLPAPERHUB_ENQUEUE_AI_INDEX() {
+  return WallpaperAIService.enqueueLibraryIndex();
+}
+
+/** Process one bounded, configurable image-analysis batch. */
+function WALLPAPERHUB_PROCESS_AI_QUEUE() {
+  return WallpaperAIService.processQueue();
+}
