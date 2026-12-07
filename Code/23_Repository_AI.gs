@@ -29,10 +29,10 @@ class AIRepository {
       sheet.getRange(1, 1, 1, headers.length).setValues([headers]);
       sheet.setFrozenRows(1);
     } else {
-      const current = sheet.getRange(1, 1, 1, Math.max(1, sheet.getLastColumn())).getValues()[0];
-      const missing = headers.filter(h => current.indexOf(h) < 0);
-      if (missing.length) {
-        throw new Error("Schema mismatch in " + sheetName + ". Missing headers: " + missing.join(", "));
+      const current = sheet.getRange(1, 1, 1, headers.length).getValues()[0].map(v => String(v || "").trim());
+      const mismatch = headers.findIndex((h, index) => current[index] !== h);
+      if (mismatch >= 0) {
+        throw new Error("Schema mismatch in " + sheetName + " at column " + (mismatch + 1) + ". Expected " + headers[mismatch] + ".");
       }
     }
     return sheet;
@@ -107,7 +107,7 @@ class AIRepository {
     const values = sheet.getRange(2, 1, lastRow - 1, AI_QUEUE_HEADERS.length).getValues();
     values.forEach(row => {
       const status = String(row[5] || "").toUpperCase();
-      if (row[1] && ["PENDING", "PROCESSING", "COMPLETE"].indexOf(status) >= 0) {
+      if (row[1] && ["PENDING", "PROCESSING"].indexOf(status) >= 0) {
         result[String(row[1])] = status;
       }
     });
