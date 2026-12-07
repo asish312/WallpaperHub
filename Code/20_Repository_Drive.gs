@@ -51,6 +51,17 @@ class DriveRepository {
   }
 
   static getWallpaperAssets(category) {
+    const systemConfig = SettingsRepository.getSystemConfig();
+    const cacheEnabled = systemConfig.DRIVE_ASSET_CACHE_ENABLED !== false;
+    const cacheKey = "WH_DRIVE_ASSETS_" + category.id;
+    const cache = CacheService.getScriptCache();
+    if (cacheEnabled) {
+      const cached = cache.get(cacheKey);
+      if (cached) {
+        try { return JSON.parse(cached); } catch (e) {}
+      }
+    }
+
     const folders = this.getCategoriesFolder().getFoldersByName(
       category.folderName
     );
@@ -76,7 +87,21 @@ class DriveRepository {
     }
 
     assets.sort((a, b) => a.fileName.localeCompare(b.fileName));
+    if (cacheEnabled) {
+      const ttl = Math.max(60, Math.min(21600, Number(systemConfig.DRIVE_ASSET_CACHE_TTL_SECONDS) || 300));
+      try { cache.put(cacheKey, JSON.stringify(assets), ttl); } catch (e) {
+        // Oversized category indexes are returned uncached; rotation still works.
+      }
+    }
     return assets;
+  }
+
+  static clearAssetCache(categoryId) {
+    const cache = CacheService.getScriptCache();
+    if (categoryId) cache.remove("WH_DRIVE_ASSETS_" + categoryId);
+    else {
+      this.getCategories().forEach(category => cache.remove("WH_DRIVE_ASSETS_" + category.id));
+    }
   }
 
   static getWallpaperFiles(categoryFolder) {
