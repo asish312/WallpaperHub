@@ -20,7 +20,9 @@ class WallpaperAIService {
       ["AGENT_API_ENABLED", "FALSE", "BOOLEAN", "Enable authenticated agent-facing REST tools."],
       ["AGENT_WRITE_ENABLED", "FALSE", "BOOLEAN", "Allow agents to record feedback or change preferences."],
       ["AGENT_REQUIRE_CONFIRMATION", "TRUE", "BOOLEAN", "Require explicit confirmation before device-changing actions."],
-      ["AI_SEARCH_ENABLED", "FALSE", "BOOLEAN", "Enable catalog search using reviewed AI metadata."]
+      ["AI_SEARCH_ENABLED", "FALSE", "BOOLEAN", "Enable catalog search using reviewed AI metadata."],
+      ["AI_SELECTION_ENABLED", "FALSE", "BOOLEAN", "Enable the reserve-and-confirm wallpaper selection flow."],
+      ["AI_SELECTION_RESERVATION_MINUTES", "15", "NUMBER", "Expiry window for an unconfirmed wallpaper reservation."]
     ];
   }
 
@@ -43,7 +45,7 @@ class WallpaperAIService {
       model: String(c.AI_MODEL || ""),
       apiKeyConfigured: Boolean(PropertiesService.getScriptProperties().getProperty(keyProperty)),
       supportedProviders: AIProviderFactory.supportedProviders(),
-      setupRequired: !SpreadsheetApp.getActiveSpreadsheet()
+      setupRequired: !SettingsRepository.getSpreadsheet().getSheetByName(CONFIGURATION.ai.systemConfigSheetName)
     };
   }
 
@@ -215,4 +217,109 @@ class WallpaperAIService {
     );
     return { saved: true };
   }
+
+  static reserveWallpaper(payload) {
+    const config = this.getConfig();
+    if (config.AGENT_WRITE_ENABLED !== true) throw new Error("Agent write operations are disabled.");
+    if (config.AI_SELECTION_ENABLED !== true) throw new Error("AI_SELECTION_ENABLED is disabled.");
+
+    const fileId = String(payload.fileId || "").trim();
+    const profileId = String(payload.profileId || "default").trim();
+    if (!fileId) throw new Error("fileId is required.");
+
+    const preview = this.getPreview(fileId);
+    if (!SettingsRepository.isCategoryEnabled(preview.categoryId)) {
+      throw new Error("The wallpaper's category is disabled.");
+    }
+
+    if (config.AGENT_REQUIRE_CONFIRMATION === true && payload.confirmed !== true) {
+      return {
+        requiresConfirmation: true,
+        message: "Confirm this wallpaper before creating a reservation.",
+        preview: preview
+      };
+    }
+
+    const lock = LockService.getScriptLock();
+    if (!lock.tryLock(5000)) throw new Error("Wallpaper selection is busy. Retry shortly.");
+    try {
+      const properties = PropertiesService.getScriptProperties();
+      const propertyKey = "WH_SELECTION_RESERVATION_" + profileId;
+      const existingText = properties.getProperty(propertyKey);
+      if (existingText) {
+        try {
+          const existing = JSON.parse(existingText);
+          if (Number(existing.expiresAt || 0) > Date.now()) {
+            throw new Error("A wallpaper selection is already awaiting confirmation for this profile.");
+          }
+        } catch (e) {
+          if (String(e.message || "").indexOf("already awaiting") >= 0) throw e;
+        }
+      }
+
+      const minutes = Math.max(1, Math.min(60, Number(config.AI_SELECTION_RESERVATION_MINUTES) || 15));
+      const reservation = {
+        token: Utilities.getUuid(),
+        profileId: profileId,
+        fileId: fileId,
+        categoryId: preview.categoryId,
+        createdAt: Date.now(),
+        expiresAt: Date.now() + minutes * 60000
+      };
+      properties.setProperty(propertyKey, JSON.stringify(reservation));
+      return {
+        reserved: true,
+        reservationToken: reservation.token,
+        expiresAt: new Date(reservation.expiresAt).toISOString(),
+        preview: preview
+      };
+    } finally {
+      lock.releaseLock();
+    }
+  }
+
+  static confirmWallpaperApplied(payload) {
+    const config = this.getConfig();
+    if (config.AGENT_WRITE_ENABLED !== true) throw new Error("Agent write operations are disabled.");
+    const profileId = String(payload.profileId || "default").trim();
+    const token = String(payload.reservationToken || "");
+    if (!token) throw new Error("reservationToken is required.");
+
+    const lock = LockService.getScriptLock();
+    if (!lock.tryLock(5000)) throw new Error("Wallpaper state is busy. Retry shortly.");
+    try {
+      const properties = PropertiesService.getScriptProperties();
+      const propertyKey = "WH_SELECTION_RESERVATION_" + profileId;
+      const raw = properties.getProperty(propertyKey);
+      if (!raw) throw new Error("No pending wallpaper reservation exists.");
+      const reservation = JSON.parse(raw);
+      if (reservation.token !== token) throw new Error("Reservation token does not match.");
+      if (Number(reservation.expiresAt || 0) < Date.now()) {
+        properties.deleteProperty(propertyKey);
+        throw new Error("Wallpaper reservation has expired.");
+      }
+
+      const state = StateRepository.load(profileId);
+      state.lastPlayed = state.lastPlayed || {};
+      state.lastPlayed[reservation.categoryId] = reservation.fileId;
+      state.activeCategoryId = reservation.categoryId;
+      StateRepository.save(profileId, state);
+      properties.deleteProperty(propertyKey);
+      return {
+        confirmed: true,
+        profileId: profileId,
+        fileId: reservation.fileId,
+        categoryId: reservation.categoryId
+      };
+    } finally {
+      lock.releaseLock();
+    }
+  }
+
+}
+
+
+/** Apps Script editor / time-trigger entry point for queued AI image analysis. */
+function WALLPAPERHUB_PROCESS_AI_QUEUE() {
+  return WallpaperAIService.processQueue();
 }
