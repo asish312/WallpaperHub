@@ -52,6 +52,7 @@ const CONFIGURATION = Object.freeze({
     systemConfigSheetName: 'SystemConfig',
     jobQueueSheetName: 'AI_Job_Queue',
     assetCatalogSheetName: 'AI_Asset_Catalog',
-    feedbackSheetName: 'AI_Feedback'
+    feedbackSheetName: 'AI_Feedback',
+    peopleSheetName: 'People'
   }
 });
