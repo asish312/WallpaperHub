@@ -223,12 +223,14 @@ class WallpaperAIService {
   static recordFeedback(payload) {
     const config = this.getConfig();
     if (config.AGENT_WRITE_ENABLED !== true) throw new Error("Agent write operations are disabled.");
+    const fileId = String(payload.fileId || "").trim();
+    if (!fileId || !AIRepository.getCatalogRecord(fileId)) throw new Error("A known catalogue fileId is required.");
     const allowed = ["FAVOURITE", "SKIP", "AVOID", "NOT_RELEVANT"];
     const feedback = String(payload.feedback || "").toUpperCase();
     if (allowed.indexOf(feedback) < 0) throw new Error("Unsupported feedback value.");
     AIRepository.addFeedback(
       String(payload.profileId || "default"),
-      String(payload.fileId || ""),
+      fileId,
       feedback,
       String(payload.note || "").slice(0, 300)
     );
@@ -298,6 +300,7 @@ class WallpaperAIService {
   static confirmWallpaperApplied(payload) {
     const config = this.getConfig();
     if (config.AGENT_WRITE_ENABLED !== true) throw new Error("Agent write operations are disabled.");
+    if (config.AI_SELECTION_ENABLED !== true) throw new Error("AI_SELECTION_ENABLED is disabled.");
     const profileId = String(payload.profileId || "default").trim();
     const token = String(payload.reservationToken || "");
     if (!token) throw new Error("reservationToken is required.");
