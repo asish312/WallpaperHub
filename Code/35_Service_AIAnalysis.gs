@@ -218,6 +218,7 @@ class WallpaperAIService {
       description: record.values[11],
       tags: AIRepository.parseJsonCell(record.values[12]),
       peopleTags: String(record.values[22] || "").split(",").map(x => x.trim()).filter(Boolean),
+      peopleNames: String(record.values[22] || "").split(",").map(x => x.trim()).filter(Boolean).map(id => AIRepository.getPeopleDirectory()[id] || id),
       categoryId: record.values[3]
     };
   }
