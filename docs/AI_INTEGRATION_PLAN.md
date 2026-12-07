@@ -29,11 +29,17 @@ For each image, the analysis provider returns structured metadata:
 - Mood-like visual character (for example, calm, energetic or dramatic), not an inference about the user.
 - Dominant colour palette.
 - Orientation and composition notes.
-- Approximate visible-person count, if useful; never identity.
+- Approximate visible-person count, if useful; never identity. Person-to-name matching is owner-managed, not AI-derived.
 - Suggested categories and suitable moments.
 - Quality notes and a confidence estimate.
 
 The output is stored in `AI_Asset_Catalog`. New output is `PENDING_REVIEW` unless the owner explicitly enables confidence-gated metadata auto-approval.
+
+### Owner-managed people tagging
+
+The one-time setup creates a `People` directory with Person ID, Display Name, optional Profile ID, Enabled and Notes. The owner manually assigns comma-separated Person IDs in the `ManualPeopleTags` field of `AI_Asset_Catalog`.
+
+Search matches both the configured display names and person IDs. This supports profile-specific libraries without asking a vision model to recognise or name real people. The vision provider returns only a general visible-person count.
 
 ### Layer B — Agent interoperability
 
