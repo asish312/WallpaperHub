@@ -17,6 +17,7 @@ class WallpaperAIService {
       ["AI_AUTO_APPROVE_METADATA", "FALSE", "BOOLEAN", "Allow high-confidence metadata to become searchable without human review."],
       ["AI_REANALYZE_AFTER_DAYS", "90", "NUMBER", "Re-analysis interval when a Drive image changes or metadata becomes stale."],
       ["AI_MAX_RETRIES", "3", "NUMBER", "Maximum attempts before a job is left failed for review."],
+      ["AI_PROCESSING_TIMEOUT_MINUTES", "20", "NUMBER", "Recover jobs left PROCESSING after this many minutes."],
       ["AGENT_API_ENABLED", "FALSE", "BOOLEAN", "Enable authenticated agent-facing REST tools."],
       ["AGENT_WRITE_ENABLED", "FALSE", "BOOLEAN", "Allow agents to record feedback or change preferences."],
       ["AGENT_REQUIRE_CONFIRMATION", "TRUE", "BOOLEAN", "Require explicit confirmation before device-changing actions."],
@@ -90,9 +91,12 @@ class WallpaperAIService {
     const config = this.getConfig();
     this.assertImageAnalysisEnabled(config);
     const categories = DriveRepository.getCategories();
+    const catalogIndex = AIRepository.getCatalogIndex();
+    const queuedIndex = AIRepository.getQueuedFileIds();
+    const toQueue = [];
     let scanned = 0;
-    let queued = 0;
     let skippedRecent = 0;
+    let skippedQueued = 0;
     const reanalyseDays = Math.max(1, Number(config.AI_REANALYZE_AFTER_DAYS) || 90);
     const now = Date.now();
 
@@ -101,20 +105,28 @@ class WallpaperAIService {
       const assets = DriveRepository.getWallpaperAssets(category);
       assets.forEach(asset => {
         scanned++;
-        const existing = AIRepository.getCatalogRecord(asset.id);
+        const fileId = String(asset.id);
+        if (queuedIndex[fileId]) { skippedQueued++; return; }
+        const existing = catalogIndex[fileId];
         if (existing) {
           const lastAnalysed = existing.values[6] ? new Date(existing.values[6]).getTime() : 0;
           const sameModified = String(existing.values[5] || "") === String(asset.modifiedDate || "");
           const fresh = sameModified && lastAnalysed && (now - lastAnalysed) < reanalyseDays * 86400000;
           if (fresh) { skippedRecent++; return; }
         }
-        if (AIRepository.enqueue({
-          fileId: asset.id, fileName: asset.fileName,
+        toQueue.push({
+          fileId: fileId, fileName: asset.fileName,
           mimeType: "image/unknown", categoryId: category.id
-        })) queued++;
+        });
       });
     });
-    return { scanned: scanned, queued: queued, skippedRecent: skippedRecent };
+    const queued = AIRepository.enqueueMany(toQueue, queuedIndex);
+    return {
+      scanned: scanned,
+      queued: queued,
+      skippedRecent: skippedRecent,
+      skippedAlreadyQueued: skippedQueued
+    };
   }
 
   static processQueue() {
@@ -123,13 +135,14 @@ class WallpaperAIService {
     const lock = LockService.getScriptLock();
     if (!lock.tryLock(5000)) throw new Error("Another AI indexing batch is already running.");
 
-    const limit = Math.max(1, Math.min(10, Number(config.AI_BATCH_SIZE) || 5));
-    const maxBytes = Math.max(1024, Number(config.AI_MAX_IMAGE_BYTES) || 4194304);
-    const maxRetries = Math.max(1, Number(config.AI_MAX_RETRIES) || 3);
-    const jobs = AIRepository.getPendingJobs(limit);
-    const summary = { processed: 0, approved: 0, pendingReview: 0, failed: 0 };
-
+    const summary = { processed: 0, approved: 0, pendingReview: 0, failed: 0, recoveredStale: 0 };
     try {
+      summary.recoveredStale = AIRepository.recoverStaleJobs(config.AI_PROCESSING_TIMEOUT_MINUTES);
+      const limit = Math.max(1, Math.min(10, Number(config.AI_BATCH_SIZE) || 5));
+      const maxBytes = Math.max(1024, Number(config.AI_MAX_IMAGE_BYTES) || 4194304);
+      const maxRetries = Math.max(1, Number(config.AI_MAX_RETRIES) || 3);
+      const jobs = AIRepository.getPendingJobs(limit);
+
       jobs.forEach(job => {
         const attempts = job.attempts + 1;
         AIRepository.updateJob(job.rowNumber, "PROCESSING", attempts, "");
@@ -150,6 +163,8 @@ class WallpaperAIService {
           const autoApprove = config.AI_AUTO_APPROVE_METADATA === true &&
             confidence >= (Number(config.AI_MIN_CONFIDENCE) || 0.8);
           const tags = Array.isArray(result.tags) ? result.tags.slice(0, 15) : [];
+          const peopleCountRaw = result.peopleCount === null || result.peopleCount === undefined ? null : Number(result.peopleCount);
+          const peopleCount = peopleCountRaw !== null && isFinite(peopleCountRaw) ? Math.max(0, peopleCountRaw) : null;
           const saved = AIRepository.upsertCatalog({
             fileId: file.getId(), fileName: file.getName(), mimeType: blob.getContentType(),
             categoryId: job.categoryId, createdAt: file.getDateCreated(),
@@ -159,7 +174,7 @@ class WallpaperAIService {
             confidence: confidence, description: String(result.description || "").slice(0, 240),
             tags: tags, scene: String(result.scene || ""), mood: String(result.mood || ""),
             palette: String(result.palette || ""), orientation: String(result.orientation || ""),
-            peopleCount: result.peopleCount === null || result.peopleCount === undefined ? null : Number(result.peopleCount),
+            peopleCount: peopleCount,
             suggestedCategories: Array.isArray(result.suggestedCategories) ? result.suggestedCategories.slice(0, 10) : [],
             suitableMoments: Array.isArray(result.suitableMoments) ? result.suitableMoments.slice(0, 10) : [],
             qualityNotes: String(result.qualityNotes || "").slice(0, 500), metadata: result
