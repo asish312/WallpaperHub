@@ -1,0 +1,192 @@
+/**
+ * WallpaperHub AI repositories.
+ * Storage is deliberately kept behind this boundary so Sheets can later be
+ * replaced by Firestore, Cloud SQL or another catalog/queue implementation.
+ */
+const AI_SYSTEM_CONFIG_HEADERS = ["Key", "Value", "Type", "Description"];
+const AI_QUEUE_HEADERS = [
+  "JobId", "FileId", "FileName", "MimeType", "CategoryId",
+  "Status", "Attempts", "QueuedAt", "UpdatedAt", "Error"
+];
+const AI_CATALOG_HEADERS = [
+  "FileId", "FileName", "MimeType", "CategoryId", "CreatedAt", "ModifiedAt",
+  "AnalysedAt", "Provider", "Model", "ReviewStatus", "Confidence",
+  "Description", "Tags", "Scene", "Mood", "Palette", "Orientation",
+  "PeopleCount", "SuggestedCategories", "SuitableMoments", "QualityNotes", "MetadataJson"
+];
+const AI_FEEDBACK_HEADERS = ["ProfileId", "FileId", "Feedback", "Note", "CreatedAt"];
+
+class AIRepository {
+  static getSpreadsheet() {
+    return SettingsRepository.getSpreadsheet();
+  }
+
+  static ensureSheet(sheetName, headers) {
+    const ss = this.getSpreadsheet();
+    let sheet = ss.getSheetByName(sheetName);
+    if (!sheet) sheet = ss.insertSheet(sheetName);
+    if (sheet.getLastRow() === 0) {
+      sheet.getRange(1, 1, 1, headers.length).setValues([headers]);
+      sheet.setFrozenRows(1);
+    } else {
+      const current = sheet.getRange(1, 1, 1, Math.max(1, sheet.getLastColumn())).getValues()[0];
+      const missing = headers.filter(h => current.indexOf(h) < 0);
+      if (missing.length) {
+        throw new Error("Schema mismatch in " + sheetName + ". Missing headers: " + missing.join(", "));
+      }
+    }
+    return sheet;
+  }
+
+  static ensureSchema() {
+    this.ensureSheet(CONFIGURATION.ai.systemConfigSheetName, AI_SYSTEM_CONFIG_HEADERS);
+    this.ensureSheet(CONFIGURATION.ai.jobQueueSheetName, AI_QUEUE_HEADERS);
+    this.ensureSheet(CONFIGURATION.ai.assetCatalogSheetName, AI_CATALOG_HEADERS);
+    this.ensureSheet(CONFIGURATION.ai.feedbackSheetName, AI_FEEDBACK_HEADERS);
+    this.seedDefaultConfig();
+    return { success: true, sheets: 4 };
+  }
+
+  static seedDefaultConfig() {
+    const sheet = this.ensureSheet(CONFIGURATION.ai.systemConfigSheetName, AI_SYSTEM_CONFIG_HEADERS);
+    if (sheet.getLastRow() > 1) return;
+    const rows = WallpaperAIService.getDefaultConfigRows();
+    if (rows.length) sheet.getRange(2, 1, rows.length, AI_SYSTEM_CONFIG_HEADERS.length).setValues(rows);
+    const cache = CacheService.getScriptCache();
+    cache.remove("WH_SYSTEM_CONFIG_V1");
+  }
+
+  static getQueueSheet() {
+    return this.ensureSheet(CONFIGURATION.ai.jobQueueSheetName, AI_QUEUE_HEADERS);
+  }
+
+  static getCatalogSheet() {
+    return this.ensureSheet(CONFIGURATION.ai.assetCatalogSheetName, AI_CATALOG_HEADERS);
+  }
+
+  static getFeedbackSheet() {
+    return this.ensureSheet(CONFIGURATION.ai.feedbackSheetName, AI_FEEDBACK_HEADERS);
+  }
+
+  static getCatalogRecord(fileId) {
+    const sheet = this.getCatalogSheet();
+    const lastRow = sheet.getLastRow();
+    if (lastRow < 2) return null;
+    const values = sheet.getRange(2, 1, lastRow - 1, AI_CATALOG_HEADERS.length).getValues();
+    for (let i = 0; i < values.length; i++) {
+      if (String(values[i][0]) === String(fileId)) {
+        return { rowNumber: i + 2, values: values[i] };
+      }
+    }
+    return null;
+  }
+
+  static upsertCatalog(record) {
+    const sheet = this.getCatalogSheet();
+    const values = [
+      record.fileId, record.fileName, record.mimeType, record.categoryId,
+      record.createdAt || "", record.modifiedAt || "", record.analysedAt || new Date(),
+      record.provider || "", record.model || "", record.reviewStatus || "PENDING_REVIEW",
+      Number(record.confidence || 0), record.description || "",
+      JSON.stringify(record.tags || []), record.scene || "", record.mood || "",
+      record.palette || "", record.orientation || "", record.peopleCount === null ? "" : record.peopleCount,
+      JSON.stringify(record.suggestedCategories || []), JSON.stringify(record.suitableMoments || []),
+      record.qualityNotes || "", JSON.stringify(record.metadata || {})
+    ];
+    const existing = this.getCatalogRecord(record.fileId);
+    if (existing) sheet.getRange(existing.rowNumber, 1, 1, values.length).setValues([values]);
+    else sheet.appendRow(values);
+    return { fileId: record.fileId, reviewStatus: values[9] };
+  }
+
+  static getQueuedFileIds() {
+    const sheet = this.getQueueSheet();
+    const lastRow = sheet.getLastRow();
+    const result = {};
+    if (lastRow < 2) return result;
+    const values = sheet.getRange(2, 1, lastRow - 1, AI_QUEUE_HEADERS.length).getValues();
+    values.forEach(row => {
+      const status = String(row[5] || "").toUpperCase();
+      if (row[1] && ["PENDING", "PROCESSING", "COMPLETE"].indexOf(status) >= 0) {
+        result[String(row[1])] = status;
+      }
+    });
+    return result;
+  }
+
+  static enqueue(record) {
+    const sheet = this.getQueueSheet();
+    const queued = this.getQueuedFileIds();
+    if (queued[String(record.fileId)]) return false;
+    sheet.appendRow([
+      Utilities.getUuid(), record.fileId, record.fileName, record.mimeType,
+      record.categoryId, "PENDING", 0, new Date(), new Date(), ""
+    ]);
+    return true;
+  }
+
+  static getPendingJobs(limit) {
+    const sheet = this.getQueueSheet();
+    const lastRow = sheet.getLastRow();
+    if (lastRow < 2) return [];
+    const count = Math.min(lastRow - 1, 1000);
+    const values = sheet.getRange(2, 1, count, AI_QUEUE_HEADERS.length).getValues();
+    const jobs = [];
+    values.forEach((row, index) => {
+      if (String(row[5] || "").toUpperCase() === "PENDING" && jobs.length < limit) {
+        jobs.push({
+          rowNumber: index + 2, jobId: row[0], fileId: row[1], fileName: row[2],
+          mimeType: row[3], categoryId: row[4], attempts: Number(row[6] || 0)
+        });
+      }
+    });
+    return jobs;
+  }
+
+  static updateJob(rowNumber, status, attempts, error) {
+    const sheet = this.getQueueSheet();
+    sheet.getRange(rowNumber, 6, 1, 5).setValues([[
+      status, attempts, sheet.getRange(rowNumber, 8).getValue(), new Date(), error || ""
+    ]]);
+  }
+
+  static addFeedback(profileId, fileId, feedback, note) {
+    this.getFeedbackSheet().appendRow([profileId, fileId, feedback, note || "", new Date()]);
+    return { saved: true };
+  }
+
+  static searchApproved(query, limit) {
+    const sheet = this.getCatalogSheet();
+    const lastRow = sheet.getLastRow();
+    if (lastRow < 2) return [];
+    const values = sheet.getRange(2, 1, lastRow - 1, AI_CATALOG_HEADERS.length).getValues();
+    const terms = String(query || "").toLowerCase().split(/\s+/).filter(Boolean);
+    const results = [];
+    values.forEach(row => {
+      if (String(row[9] || "").toUpperCase() !== "APPROVED") return;
+      const haystack = [
+        row[1], row[3], row[11], row[12], row[13], row[14], row[15],
+        row[18], row[19], row[20]
+      ].join(" ").toLowerCase();
+      const score = terms.reduce((sum, term) => sum + (haystack.indexOf(term) >= 0 ? 1 : 0), 0);
+      if (terms.length === 0 || score > 0) {
+        results.push({
+          fileId: row[0], fileName: row[1], mimeType: row[2], categoryId: row[3],
+          confidence: Number(row[10] || 0), description: row[11],
+          tags: this.parseJsonCell(row[12]), scene: row[13], mood: row[14],
+          palette: row[15], orientation: row[16],
+          peopleCount: row[17] === "" ? null : Number(row[17]),
+          suggestedCategories: this.parseJsonCell(row[18]),
+          suitableMoments: this.parseJsonCell(row[19]),
+          score: score
+        });
+      }
+    });
+    results.sort((a, b) => b.score - a.score || b.confidence - a.confidence);
+    return results.slice(0, Math.max(1, Math.min(50, Number(limit) || 10)));
+  }
+
+  static parseJsonCell(value) {
+    try { return JSON.parse(String(value || "[]")); } catch (e) { return []; }
+  }
+}
