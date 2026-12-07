@@ -47,5 +47,11 @@ const CONFIGURATION = Object.freeze({
 
   api: {
     defaultAction: 'next'
+  },
+  ai: {
+    systemConfigSheetName: 'SystemConfig',
+    jobQueueSheetName: 'AI_Job_Queue',
+    assetCatalogSheetName: 'AI_Asset_Catalog',
+    feedbackSheetName: 'AI_Feedback'
   }
 });
