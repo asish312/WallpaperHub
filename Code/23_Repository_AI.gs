@@ -68,6 +68,18 @@ class AIRepository {
     return this.ensureSheet(CONFIGURATION.ai.feedbackSheetName, AI_FEEDBACK_HEADERS);
   }
 
+  static getCatalogIndex() {
+    const sheet = this.getCatalogSheet();
+    const lastRow = sheet.getLastRow();
+    const index = {};
+    if (lastRow < 2) return index;
+    const values = sheet.getRange(2, 1, lastRow - 1, AI_CATALOG_HEADERS.length).getValues();
+    values.forEach(row => {
+      if (row[0]) index[String(row[0])] = { values: row };
+    });
+    return index;
+  }
+
   static getCatalogRecord(fileId) {
     const sheet = this.getCatalogSheet();
     const lastRow = sheet.getLastRow();
@@ -115,14 +127,48 @@ class AIRepository {
   }
 
   static enqueue(record) {
+    return this.enqueueMany([record]) > 0;
+  }
+
+  static enqueueMany(records, existingQueue) {
     const sheet = this.getQueueSheet();
-    const queued = this.getQueuedFileIds();
-    if (queued[String(record.fileId)]) return false;
-    sheet.appendRow([
-      Utilities.getUuid(), record.fileId, record.fileName, record.mimeType,
-      record.categoryId, "PENDING", 0, new Date(), new Date(), ""
-    ]);
-    return true;
+    const queued = existingQueue || this.getQueuedFileIds();
+    const rows = [];
+    (records || []).forEach(record => {
+      const fileId = String(record.fileId || "");
+      if (!fileId || queued[fileId]) return;
+      rows.push([
+        Utilities.getUuid(), fileId, record.fileName, record.mimeType,
+        record.categoryId, "PENDING", 0, new Date(), new Date(), ""
+      ]);
+      queued[fileId] = "PENDING";
+    });
+    if (rows.length) {
+      const firstRow = sheet.getLastRow() + 1;
+      sheet.getRange(firstRow, 1, rows.length, AI_QUEUE_HEADERS.length).setValues(rows);
+    }
+    return rows.length;
+  }
+
+  static recoverStaleJobs(timeoutMinutes) {
+    const sheet = this.getQueueSheet();
+    const lastRow = sheet.getLastRow();
+    if (lastRow < 2) return 0;
+    const values = sheet.getRange(2, 1, lastRow - 1, AI_QUEUE_HEADERS.length).getValues();
+    const cutoff = Date.now() - Math.max(5, Number(timeoutMinutes) || 20) * 60000;
+    let recovered = 0;
+    values.forEach((row, index) => {
+      if (String(row[5] || "").toUpperCase() !== "PROCESSING") return;
+      const updatedAt = row[8] ? new Date(row[8]).getTime() : 0;
+      if (updatedAt && updatedAt < cutoff) {
+        const attempts = Number(row[6] || 0);
+        sheet.getRange(index + 2, 6, 1, 5).setValues([[
+          "PENDING", attempts, row[7], new Date(), "Recovered stale PROCESSING job after timeout."
+        ]]);
+        recovered++;
+      }
+    });
+    return recovered;
   }
 
   static getPendingJobs(limit) {
