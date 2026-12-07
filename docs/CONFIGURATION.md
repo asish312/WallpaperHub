@@ -10,6 +10,7 @@ It creates these tabs if they do not exist:
 - `AI_Job_Queue`
 - `AI_Asset_Catalog`
 - `AI_Feedback`
+- `People`
 
 It does not enable AI, contact a provider or analyse images. If an existing tab has an incompatible header schema, setup fails rather than overwriting it.
 
@@ -102,3 +103,20 @@ Stores explicit FAVOURITE, SKIP, AVOID and NOT_RELEVANT feedback. It is collecte
 | Controlled agent selection | Add agent write + selection TRUE; confirmation remains TRUE | Reserve selected items and confirm device application |
 
 Never enable all flags in one step. Verify each stage before progressing.
+
+
+## 8. Owner-managed People directory
+
+The `People` tab is created with these headers:
+
+| Column | Meaning |
+|---|---|
+| Person ID | Stable owner-defined ID used in catalogue tags |
+| Display Name | Label that agents can search for |
+| Profile ID | Optional matching WallpaperHub profile/device ID |
+| Enabled | TRUE/FALSE |
+| Notes | Optional owner notes |
+
+The owner may assign one or more Person IDs to an image in the `ManualPeopleTags` column of `AI_Asset_Catalog`, separated by commas. Search expands these IDs to their configured display names.
+
+This is manual curation. The AI image model does not identify, name or match real people by face.
