@@ -24,3 +24,17 @@ TestResults/
 
 # Resharper
 _ReSharper*/
+
+
+# Personal configuration exports and private media metadata
+/Files/*.xlsx
+/Files/*.xls
+/Files/*.csv
+/Files/*.ods
+
+# Apps Script deployment secrets and local credentials
+.clasp.json
+.env
+.env.*
+*.secret
+*.token
