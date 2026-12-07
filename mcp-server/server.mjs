@@ -43,12 +43,12 @@ function safeEqual(left, right) {
 
 function isAuthorized(req) {
   const header = String(req.headers.authorization || "");
-  const match = header.match(/^Bearer\\s+(.+)$/i);
+  const match = header.match(/^Bearer\s+(.+)$/i);
   return Boolean(match && safeEqual(match[1], BACKEND_TOKEN));
 }
 
 function allowedHost(req) {
-  const host = String(req.headers.host || "").toLowerCase().replace(/:\\d+$/, "");
+  const host = String(req.headers.host || "").toLowerCase().replace(/:\d+$/, "");
   return ALLOWED_HOSTS.has(host);
 }
 
