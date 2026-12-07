@@ -15,6 +15,7 @@ const AI_CATALOG_HEADERS = [
   "PeopleCount", "SuggestedCategories", "SuitableMoments", "QualityNotes", "MetadataJson"
 ];
 const AI_FEEDBACK_HEADERS = ["ProfileId", "FileId", "Feedback", "Note", "CreatedAt"];
+const AI_PEOPLE_HEADERS = ["Person ID", "Display Name", "Profile ID", "Enabled", "Notes"];
 
 class AIRepository {
   static getSpreadsheet() {
@@ -43,8 +44,9 @@ class AIRepository {
     this.ensureSheet(CONFIGURATION.ai.jobQueueSheetName, AI_QUEUE_HEADERS);
     this.ensureSheet(CONFIGURATION.ai.assetCatalogSheetName, AI_CATALOG_HEADERS);
     this.ensureSheet(CONFIGURATION.ai.feedbackSheetName, AI_FEEDBACK_HEADERS);
+    this.ensureSheet(CONFIGURATION.ai.peopleSheetName, AI_PEOPLE_HEADERS);
     this.seedDefaultConfig();
-    return { success: true, sheets: 4 };
+    return { success: true, sheets: 5 };
   }
 
   static seedDefaultConfig() {
@@ -95,6 +97,10 @@ class AIRepository {
 
   static upsertCatalog(record) {
     const sheet = this.getCatalogSheet();
+    const existing = this.getCatalogRecord(record.fileId);
+    const manualPeopleTags = record.manualPeopleTags !== undefined
+      ? String(record.manualPeopleTags || "")
+      : (existing ? String(existing.values[22] || "") : "");
     const values = [
       record.fileId, record.fileName, record.mimeType, record.categoryId,
       record.createdAt || "", record.modifiedAt || "", record.analysedAt || new Date(),
@@ -103,9 +109,8 @@ class AIRepository {
       JSON.stringify(record.tags || []), record.scene || "", record.mood || "",
       record.palette || "", record.orientation || "", record.peopleCount === null ? "" : record.peopleCount,
       JSON.stringify(record.suggestedCategories || []), JSON.stringify(record.suitableMoments || []),
-      record.qualityNotes || "", JSON.stringify(record.metadata || {})
+      record.qualityNotes || "", JSON.stringify(record.metadata || {}), manualPeopleTags
     ];
-    const existing = this.getCatalogRecord(record.fileId);
     if (existing) sheet.getRange(existing.rowNumber, 1, 1, values.length).setValues([values]);
     else sheet.appendRow(values);
     return { fileId: record.fileId, reviewStatus: values[9] };
@@ -213,9 +218,11 @@ class AIRepository {
     const results = [];
     values.forEach(row => {
       if (String(row[9] || "").toUpperCase() !== "APPROVED") return;
+      const peopleTags = String(row[22] || "").split(",").map(x => x.trim()).filter(Boolean);
+      const peopleNames = peopleTags.map(id => peopleDirectory[id] || id);
       const haystack = [
         row[1], row[3], row[11], row[12], row[13], row[14], row[15],
-        row[18], row[19], row[20]
+        row[18], row[19], row[20], peopleTags.join(" "), peopleNames.join(" ")
       ].join(" ").toLowerCase();
       const score = terms.reduce((sum, term) => sum + (haystack.indexOf(term) >= 0 ? 1 : 0), 0);
       if (terms.length === 0 || score > 0) {
@@ -227,12 +234,35 @@ class AIRepository {
           peopleCount: row[17] === "" ? null : Number(row[17]),
           suggestedCategories: this.parseJsonCell(row[18]),
           suitableMoments: this.parseJsonCell(row[19]),
+          peopleTags: peopleTags,
+          peopleNames: peopleNames,
           score: score
         });
       }
     });
     results.sort((a, b) => b.score - a.score || b.confidence - a.confidence);
     return results.slice(0, Math.max(1, Math.min(50, Number(limit) || 10)));
+  }
+
+  static getPeopleDirectory() {
+    const ss = this.getSpreadsheet();
+    const sheet = ss.getSheetByName(CONFIGURATION.ai.peopleSheetName);
+    const directory = {};
+    if (!sheet || sheet.getLastRow() < 2) return directory;
+    const values = sheet.getDataRange().getValues();
+    const headers = values[0].map(v => String(v || "").trim());
+    const idCol = headers.indexOf("Person ID");
+    const nameCol = headers.indexOf("Display Name");
+    const enabledCol = headers.indexOf("Enabled");
+    if (idCol < 0 || nameCol < 0) throw new Error("People sheet requires Person ID and Display Name headers.");
+    values.slice(1).forEach(row => {
+      const id = String(row[idCol] || "").trim();
+      const name = String(row[nameCol] || "").trim();
+      const enabled = enabledCol < 0 || row[enabledCol] === true ||
+        String(row[enabledCol] || "").trim().toUpperCase() === "TRUE";
+      if (id && name && enabled) directory[id] = name;
+    });
+    return directory;
   }
 
   static parseJsonCell(value) {
