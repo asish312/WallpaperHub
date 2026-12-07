@@ -22,7 +22,9 @@ class WallpaperAIService {
       ["AGENT_REQUIRE_CONFIRMATION", "TRUE", "BOOLEAN", "Require explicit confirmation before device-changing actions."],
       ["AI_SEARCH_ENABLED", "FALSE", "BOOLEAN", "Enable catalog search using reviewed AI metadata."],
       ["AI_SELECTION_ENABLED", "FALSE", "BOOLEAN", "Enable the reserve-and-confirm wallpaper selection flow."],
-      ["AI_SELECTION_RESERVATION_MINUTES", "15", "NUMBER", "Expiry window for an unconfirmed wallpaper reservation."]
+      ["AI_SELECTION_RESERVATION_MINUTES", "15", "NUMBER", "Expiry window for an unconfirmed wallpaper reservation."],
+      ["DRIVE_ASSET_CACHE_ENABLED", "TRUE", "BOOLEAN", "Cache Drive asset listings to avoid repeated recursive scans."],
+      ["DRIVE_ASSET_CACHE_TTL_SECONDS", "300", "NUMBER", "Drive asset listing cache lifetime in seconds."]
     ];
   }
 
