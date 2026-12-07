@@ -44,5 +44,14 @@ function doGet(e) {
 }
 
 function doPost(e) {
-  return doGet(e);
+  const rawBody = e && e.postData && e.postData.contents;
+  if (!rawBody) return doGet(e);
+
+  try {
+    const payload = JSON.parse(rawBody);
+    const result = WallpaperAgentApi.dispatch(payload);
+    return ResponseBuilder.success(result);
+  } catch (exception) {
+    return ResponseBuilder.error(exception.message);
+  }
 }
