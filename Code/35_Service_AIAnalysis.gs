@@ -48,7 +48,8 @@ class WallpaperAIService {
       model: String(c.AI_MODEL || ""),
       apiKeyConfigured: Boolean(PropertiesService.getScriptProperties().getProperty(keyProperty)),
       supportedProviders: AIProviderFactory.supportedProviders(),
-      setupRequired: !SettingsRepository.getSpreadsheet().getSheetByName(CONFIGURATION.ai.systemConfigSheetName)
+      setupRequired: !SettingsRepository.getSpreadsheet().getSheetByName(CONFIGURATION.ai.systemConfigSheetName),
+      manualPeopleTagsSupported: true
     };
   }
 
@@ -216,6 +217,7 @@ class WallpaperAIService {
       downloadUrl: "https://drive.google.com/uc?export=download&id=" + encodeURIComponent(file.getId()),
       description: record.values[11],
       tags: AIRepository.parseJsonCell(record.values[12]),
+      peopleTags: String(record.values[22] || "").split(",").map(x => x.trim()).filter(Boolean),
       categoryId: record.values[3]
     };
   }
