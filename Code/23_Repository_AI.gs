@@ -175,17 +175,20 @@ class AIRepository {
     const sheet = this.getQueueSheet();
     const lastRow = sheet.getLastRow();
     if (lastRow < 2) return [];
-    const count = Math.min(lastRow - 1, 1000);
-    const values = sheet.getRange(2, 1, count, AI_QUEUE_HEADERS.length).getValues();
+    const pageSize = 1000;
     const jobs = [];
-    values.forEach((row, index) => {
-      if (String(row[5] || "").toUpperCase() === "PENDING" && jobs.length < limit) {
-        jobs.push({
-          rowNumber: index + 2, jobId: row[0], fileId: row[1], fileName: row[2],
-          mimeType: row[3], categoryId: row[4], attempts: Number(row[6] || 0)
-        });
-      }
-    });
+    for (let startRow = 2; startRow <= lastRow && jobs.length < limit; startRow += pageSize) {
+      const count = Math.min(pageSize, lastRow - startRow + 1);
+      const values = sheet.getRange(startRow, 1, count, AI_QUEUE_HEADERS.length).getValues();
+      values.forEach((row, index) => {
+        if (String(row[5] || "").toUpperCase() === "PENDING" && jobs.length < limit) {
+          jobs.push({
+            rowNumber: startRow + index, jobId: row[0], fileId: row[1], fileName: row[2],
+            mimeType: row[3], categoryId: row[4], attempts: Number(row[6] || 0)
+          });
+        }
+      });
+    }
     return jobs;
   }
 
