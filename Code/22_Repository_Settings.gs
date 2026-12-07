@@ -52,7 +52,9 @@ class SettingsRepository {
    * @returns {Object}
    */
   static getProfile(profileId) {
-    const rows = this.getProfilesSheet().getDataRange().getValues();
+    const profilesSheet = this.getProfilesSheet();
+    if (!profilesSheet) throw new Error('Profiles sheet not found.');
+    const rows = profilesSheet.getDataRange().getValues();
 
     if (rows.length <= 1) {
       throw new Error('Profiles sheet is empty.');
@@ -68,7 +70,8 @@ class SettingsRepository {
       });
 
       if (profile['Profile'] === profileId) {
-        if (!profile['Enabled']) {
+        const enabled = profile['Enabled'] === true || String(profile['Enabled'] || '').trim().toUpperCase() === 'TRUE';
+        if (!enabled) {
           throw new Error("Profile '" + profileId + "' is disabled.");
         }
 
@@ -92,41 +95,15 @@ class SettingsRepository {
    * @returns {string}
    */
   static getTodayCategory(profileId) {
-    if (String(category).toUpperCase() === "OFF") {
-    return "OFF";
-}
-
-    const profile =
-      this.getProfile(profileId);
-
-    const weekdays = [
-      "Sunday",
-      "Monday",
-      "Tuesday",
-      "Wednesday",
-      "Thursday",
-      "Friday",
-      "Saturday"
-    ];
-
-    const today =
-      weekdays[new Date().getDay()];
-
-    let category =
-      profile[today];
-
-    if (
-      !category ||
-      String(category).trim() === "" ||
-      String(category).toUpperCase() === "DEFAULT"
-    ) {
-
-      category =
-        profile["Default Category"];
-
+    const profile = this.getProfile(profileId);
+    const weekdays = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+    const today = weekdays[new Date().getDay()];
+    const configuredCategory = String(profile[today] || "").trim();
+    if (configuredCategory.toUpperCase() === "OFF") return "OFF";
+    if (!configuredCategory || configuredCategory.toUpperCase() === "DEFAULT") {
+      return String(profile["Default Category"] || "").trim();
     }
-
-    return String(category).trim();
+    return configuredCategory;
   }
 
   /**
@@ -136,7 +113,9 @@ class SettingsRepository {
    * @returns {boolean}
    */
   static isCategoryEnabled(categoryId) {
-    const rows = this.getCategoriesSheet().getDataRange().getValues();
+    const categoriesSheet = this.getCategoriesSheet();
+    if (!categoriesSheet) throw new Error('Categories sheet not found.');
+    const rows = categoriesSheet.getDataRange().getValues();
 
     if (rows.length <= 1) {
       return false;
@@ -152,11 +131,67 @@ class SettingsRepository {
       });
 
       if (category['Category ID'] === categoryId) {
-        return Boolean(category['Enabled']);
+        return category['Enabled'] === true || String(category['Enabled'] || '').trim().toUpperCase() === 'TRUE';
       }
     }
 
     return false;
+  }
+
+
+  /**
+   * Read dynamic feature flags from SystemConfig, merging safe defaults.
+   * The one-minute cache limits Spreadsheet reads but allows flag changes to
+   * propagate quickly. Secrets are never read from this sheet.
+   */
+  static getSystemConfig() {
+    const cache = CacheService.getScriptCache();
+    const cacheKey = "WH_SYSTEM_CONFIG_V1";
+    const cached = cache.get(cacheKey);
+    if (cached) {
+      try { return JSON.parse(cached); } catch (e) {}
+    }
+
+    const config = {};
+    WallpaperAIService.getDefaultConfigRows().forEach(row => {
+      config[String(row[0])] = this.parseSystemConfigValue(row[1], row[2]);
+    });
+
+    const sheet = this.getSpreadsheet().getSheetByName(CONFIGURATION.ai.systemConfigSheetName);
+    if (sheet && sheet.getLastRow() > 1) {
+      const values = sheet.getDataRange().getValues();
+      const headers = values[0].map(v => String(v || "").trim());
+      const keyCol = headers.indexOf("Key");
+      const valueCol = headers.indexOf("Value");
+      const typeCol = headers.indexOf("Type");
+      if (keyCol < 0 || valueCol < 0) throw new Error("SystemConfig requires Key and Value headers.");
+
+      for (let r = 1; r < values.length; r++) {
+        const key = String(values[r][keyCol] || "").trim();
+        if (!key) continue;
+        const type = typeCol >= 0 ? String(values[r][typeCol] || "STRING") : "STRING";
+        config[key] = this.parseSystemConfigValue(values[r][valueCol], type);
+      }
+    }
+
+    cache.put(cacheKey, JSON.stringify(config), 60);
+    return config;
+  }
+
+  static parseSystemConfigValue(value, type) {
+    const kind = String(type || "STRING").toUpperCase();
+    if (kind === "BOOLEAN") {
+      return value === true || String(value || "").trim().toUpperCase() === "TRUE";
+    }
+    if (kind === "NUMBER") {
+      const parsed = Number(value);
+      return isFinite(parsed) ? parsed : 0;
+    }
+    return String(value === null || value === undefined ? "" : value).trim();
+  }
+
+  static clearSystemConfigCache() {
+    CacheService.getScriptCache().remove("WH_SYSTEM_CONFIG_V1");
   }
 
 }
