@@ -223,3 +223,10 @@ function WALLPAPERHUB_ENQUEUE_AI_INDEX() {
 function WALLPAPERHUB_PROCESS_AI_QUEUE() {
   return WallpaperAIService.processQueue();
 }
+
+
+/** Clear cached Drive asset listings after a large library reorganisation. */
+function WALLPAPERHUB_CLEAR_DRIVE_ASSET_CACHE() {
+  DriveRepository.clearAssetCache();
+  return { success: true };
+}
