@@ -12,7 +12,7 @@ const AI_CATALOG_HEADERS = [
   "FileId", "FileName", "MimeType", "CategoryId", "CreatedAt", "ModifiedAt",
   "AnalysedAt", "Provider", "Model", "ReviewStatus", "Confidence",
   "Description", "Tags", "Scene", "Mood", "Palette", "Orientation",
-  "PeopleCount", "SuggestedCategories", "SuitableMoments", "QualityNotes", "MetadataJson"
+  "PeopleCount", "SuggestedCategories", "SuitableMoments", "QualityNotes", "MetadataJson", "ManualPeopleTags"
 ];
 const AI_FEEDBACK_HEADERS = ["ProfileId", "FileId", "Feedback", "Note", "CreatedAt"];
 const AI_PEOPLE_HEADERS = ["Person ID", "Display Name", "Profile ID", "Enabled", "Notes"];
@@ -214,6 +214,7 @@ class AIRepository {
     const lastRow = sheet.getLastRow();
     if (lastRow < 2) return [];
     const values = sheet.getRange(2, 1, lastRow - 1, AI_CATALOG_HEADERS.length).getValues();
+    const peopleDirectory = this.getPeopleDirectory();
     const terms = String(query || "").toLowerCase().split(/\s+/).filter(Boolean);
     const results = [];
     values.forEach(row => {
