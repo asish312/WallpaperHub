@@ -1,0 +1,154 @@
+openapi: 3.1.0
+info:
+  title: WallpaperHub Agent API
+  version: "1.0.0"
+  description: >
+    Authenticated, provider-neutral capability API for wallpaper search,
+    preview, reservation, image indexing and explicit feedback.
+servers:
+  - url: https://script.google.com/macros/s/DEPLOYMENT_ID
+    description: Replace DEPLOYMENT_ID with the Apps Script web app deployment ID.
+paths:
+  /exec:
+    post:
+      operationId: wallpaperHubAction
+      summary: Execute a WallpaperHub agent action
+      description: >
+        All actions share one POST endpoint. The apiToken is required in the
+        JSON body. Do not place secrets in query parameters.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - $ref: "#/components/schemas/CapabilitiesRequest"
+                - $ref: "#/components/schemas/SearchRequest"
+                - $ref: "#/components/schemas/PreviewRequest"
+                - $ref: "#/components/schemas/ReserveRequest"
+                - $ref: "#/components/schemas/ConfirmAppliedRequest"
+                - $ref: "#/components/schemas/FeedbackRequest"
+                - $ref: "#/components/schemas/AdminRequest"
+      responses:
+        "200":
+          description: Standard WallpaperHub success/error envelope.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiEnvelope"
+components:
+  schemas:
+    BaseRequest:
+      type: object
+      required: [action, apiToken]
+      properties:
+        action:
+          type: string
+        apiToken:
+          type: string
+          writeOnly: true
+    CapabilitiesRequest:
+      allOf:
+        - $ref: "#/components/schemas/BaseRequest"
+        - type: object
+          properties:
+            action:
+              const: capabilities
+    SearchRequest:
+      allOf:
+        - $ref: "#/components/schemas/BaseRequest"
+        - type: object
+          required: [query]
+          properties:
+            action:
+              const: searchWallpapers
+            query:
+              type: string
+            limit:
+              type: integer
+              minimum: 1
+              maximum: 50
+              default: 10
+    PreviewRequest:
+      allOf:
+        - $ref: "#/components/schemas/BaseRequest"
+        - type: object
+          required: [fileId]
+          properties:
+            action:
+              const: previewWallpaper
+            fileId:
+              type: string
+    ReserveRequest:
+      allOf:
+        - $ref: "#/components/schemas/BaseRequest"
+        - type: object
+          required: [profileId, fileId]
+          properties:
+            action:
+              const: reserveWallpaper
+            profileId:
+              type: string
+            fileId:
+              type: string
+            confirmed:
+              type: boolean
+              default: false
+    ConfirmAppliedRequest:
+      allOf:
+        - $ref: "#/components/schemas/BaseRequest"
+        - type: object
+          required: [profileId, reservationToken]
+          properties:
+            action:
+              const: confirmWallpaperApplied
+            profileId:
+              type: string
+            reservationToken:
+              type: string
+    FeedbackRequest:
+      allOf:
+        - $ref: "#/components/schemas/BaseRequest"
+        - type: object
+          required: [profileId, fileId, feedback]
+          properties:
+            action:
+              const: recordFeedback
+            profileId:
+              type: string
+            fileId:
+              type: string
+            feedback:
+              type: string
+              enum: [FAVOURITE, SKIP, AVOID, NOT_RELEVANT]
+            note:
+              type: string
+              maxLength: 300
+    AdminRequest:
+      allOf:
+        - $ref: "#/components/schemas/BaseRequest"
+        - type: object
+          properties:
+            action:
+              type: string
+              enum: [aiStatus, indexLibrary, processAiQueue]
+    ApiEnvelope:
+      type: object
+      properties:
+        success:
+          type: boolean
+        application:
+          type: string
+        version:
+          type: string
+        timestamp:
+          type: string
+          format: date-time
+        data: {}
+        errors:
+          type: array
+          items:
+            type: object
+            properties:
+              message:
+                type: string
