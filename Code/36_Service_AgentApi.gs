@@ -12,6 +12,7 @@ class WallpaperAgentApi {
       legacyActions: ["next", "categories", "status"],
       agentActions: [
         "aiStatus", "searchWallpapers", "previewWallpaper",
+        "reserveWallpaper", "confirmWallpaperApplied",
         "indexLibrary", "processAiQueue", "recordFeedback"
       ],
       features: WallpaperAIService.getStatus()
@@ -46,6 +47,12 @@ class WallpaperAgentApi {
 
       case "previewWallpaper":
         return WallpaperAIService.getPreview(String(request.fileId || ""));
+
+      case "reserveWallpaper":
+        return WallpaperAIService.reserveWallpaper(request);
+
+      case "confirmWallpaperApplied":
+        return WallpaperAIService.confirmWallpaperApplied(request);
 
       case "indexLibrary": {
         const config = WallpaperAIService.getConfig();
