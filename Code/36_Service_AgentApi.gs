@@ -8,10 +8,10 @@ class WallpaperAgentApi {
     return {
       application: CONFIGURATION.application.name,
       apiVersion: "1",
-      transports: ["REST", "MCP_ADAPTER"],
+      transports: ["REST"],
       legacyActions: ["next", "categories", "status"],
       agentActions: [
-        "aiStatus", "searchWallpapers", "previewWallpaper",
+        "capabilities", "aiStatus", "searchWallpapers", "previewWallpaper",
         "reserveWallpaper", "confirmWallpaperApplied",
         "indexLibrary", "processAiQueue", "recordFeedback"
       ],
