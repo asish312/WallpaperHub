@@ -110,3 +110,7 @@ See [OpenAPI contract](docs/openapi/wallpaperhub-agent-api.yaml).
 The repository now includes the optional multimodal processing and authenticated REST scaffolding. It has **not** been connected to your live Drive/Sheets or deployed to Apps Script from this change. Provider calls, queue triggers, permissions, and iOS application acknowledgement must be tested in a staging copy before production rollout.
 
 The job queue and asset catalogue use Google Sheets for the initial deployment. For very large libraries or high concurrency, the documented next scaling step is to move these repositories behind Firestore or Cloud SQL without changing the service/API contracts.
+
+## License
+
+Project-owned software and documentation are licensed under [GNU GPL-3.0-only](LICENSE). Third-party dependencies, image collections, external services and separately licensed materials retain their own terms. This license does not grant rights to private wallpapers or images.
