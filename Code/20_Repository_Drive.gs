@@ -22,20 +22,29 @@ class DriveRepository {
   static getCategories() {
     const iterator = this.getCategoriesFolder().getFolders();
     const categories = [];
+    const configured = WallpaperSmart.categoryRows();
+    const mapped = configured.filter(r => whText(r["Drive Folder ID"]));
+    const ids = mapped.map(r => whText(r["Category ID"]));
+    const folderIds = mapped.map(r => whText(r["Drive Folder ID"]));
+    if (ids.some(id=>!id)||new Set(ids).size!==ids.length||new Set(folderIds).size!==folderIds.length) throw Error("Duplicate or invalid configured category mappings.");
 
     while (iterator.hasNext()) {
       const folder = iterator.next();
 
+      const row=mapped.find(r=>whText(r["Drive Folder ID"])===folder.getId());
+      const id=row?whText(row["Category ID"]):DriveRepository.createCategoryId(folder.getName());
+      if(!row&&ids.includes(id))continue;
       categories.push(
         new Category(
-          DriveRepository.createCategoryId(folder.getName()),
-          folder.getName(),
+          id,
+          row&&whText(row["Display Name"])?whText(row["Display Name"]):folder.getName(),
           folder.getName(),
           folder.getId()
         )
       );
     }
 
+    if(new Set(categories.map(c=>c.id)).size!==categories.length)throw Error("Duplicate discovered category IDs.");
     categories.sort((a, b) => a.displayName.localeCompare(b.displayName));
     return categories;
   }
@@ -53,7 +62,7 @@ class DriveRepository {
   static getWallpaperAssets(category) {
     const systemConfig = SettingsRepository.getSystemConfig();
     const cacheEnabled = systemConfig.DRIVE_ASSET_CACHE_ENABLED !== false;
-    const cacheKey = "WH_DRIVE_ASSETS_" + category.id;
+    const cacheKey = "WH_DRIVE_ASSETS_V2_" + category.folderId + "_" + category.id;
     const cache = CacheService.getScriptCache();
     if (cacheEnabled) {
       const cached = cache.get(cacheKey);
@@ -62,15 +71,11 @@ class DriveRepository {
       }
     }
 
-    const folders = this.getCategoriesFolder().getFoldersByName(
-      category.folderName
-    );
-
-    if (!folders.hasNext()) {
-      throw new Error('Category folder not found: ' + category.folderName);
-    }
-
-    const files = this.getWallpaperFiles(folders.next());
+    const folders = this.getCategoriesFolder().getFolders();
+    let folder=null;
+    while(folders.hasNext()){const candidate=folders.next();if(candidate.getId()===category.folderId){folder=candidate;break;}}
+    if(!folder)throw Error("Category folder is not in the configured library.");
+    const files = this.getWallpaperFiles(folder);
     const assets = [];
 
     for (const file of files) {
@@ -98,10 +103,7 @@ class DriveRepository {
 
   static clearAssetCache(categoryId) {
     const cache = CacheService.getScriptCache();
-    if (categoryId) cache.remove("WH_DRIVE_ASSETS_" + categoryId);
-    else {
-      this.getCategories().forEach(category => cache.remove("WH_DRIVE_ASSETS_" + category.id));
-    }
+    this.getCategories().filter(c=>!categoryId||c.id===categoryId).forEach(c=>cache.remove("WH_DRIVE_ASSETS_V2_"+c.folderId+"_"+c.id));
   }
 
   static getWallpaperFiles(categoryFolder) {

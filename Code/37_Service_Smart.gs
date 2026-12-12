@@ -10,7 +10,9 @@ const WH_SMART_SCHEMA = {
   ],
   "Categories": [
     "Allowed Profiles",
-    "Allow AI Analysis"
+    "Allow AI Analysis",
+    "Drive Folder ID",
+    "Display Name"
   ],
   "Experiences": [
     "Experience ID",
@@ -173,7 +175,7 @@ class WallpaperSmart {
     const expected=WH_SMART_SCHEMA[name]||[];
     if(expected.some(h=>!headers.includes(h))){if(required)throw Error("Incomplete schema: "+name);return [];}
     if(new Set(headers).size!==headers.length)throw Error("Duplicate headers: "+name);
-    return values.filter(r=>whText(r[0])).map(r=>{const row=Object.create(null);headers.forEach((h,i)=>{if(h)row[h]=r[i];});return row;});
+    return values.filter(r=>r.some(v=>whText(v))).map(r=>{const row=Object.create(null);headers.forEach((h,i)=>{if(h)row[h]=r[i];});return row;});
   }
   static categoryRows() {
     const sheet=SettingsRepository.getCategoriesSheet();
@@ -318,7 +320,7 @@ function WALLPAPERHUB_MIGRATE_SMART_CONFIG(){
     const sys=ss.getSheetByName("SystemConfig");
     if(sys&&sys.getLastRow()&&sys.getRange(1,1,1,4).getValues()[0].join("|")!==AI_SYSTEM_CONFIG_HEADERS.join("|"))throw Error("SystemConfig schema mismatch.");
     if(sys&&sys.getLastRow()>1){const keys=sys.getRange(2,1,sys.getLastRow()-1,1).getValues().flat().map(whText).filter(Boolean);if(new Set(keys).size!==keys.length)throw Error("Duplicate SystemConfig keys.");}
-    plans.forEach(p=>{const sh=p.sheet||ss.insertSheet(p.name);if(p.missing.length){const start=p.headers.length+1,needed=start+p.missing.length-1;if(sh.getMaxColumns()<needed)sh.insertColumnsAfter(sh.getMaxColumns(),needed-sh.getMaxColumns());sh.getRange(1,start,1,p.missing.length).setValues([p.missing]);}if(!p.headers.length)sh.setFrozenRows(1);});
+    plans.forEach(p=>{const sh=p.sheet||ss.insertSheet(p.name);if(p.missing.length){const start=p.headers.length+1,needed=start+p.missing.length-1;if(sh.getMaxColumns()<needed)sh.insertColumnsAfter(sh.getMaxColumns(),needed-sh.getMaxColumns());sh.getRange(1,start,1,p.missing.length).setValues([p.missing]);}if(!p.headers.length)sh.setFrozenRows(1); if(p.missing.length){p.missing.forEach((h,i)=>{if(["Start Time","End Time","Start Date","End Date","Date","Start At","Expires At"].includes(h)&&sh.getMaxRows()>1)sh.getRange(2,p.headers.length+i+1,sh.getMaxRows()-1,1).setNumberFormat("@");});}});
     const configSheet=AIRepository.ensureSheet("SystemConfig",AI_SYSTEM_CONFIG_HEADERS);
     const existing=new Set(configSheet.getLastRow()>1?configSheet.getRange(2,1,configSheet.getLastRow()-1,1).getValues().flat().map(whText):[]);
     const missing=WallpaperAIService.getDefaultConfigRows().filter(r=>!existing.has(r[0]));

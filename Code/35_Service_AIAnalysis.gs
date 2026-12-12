@@ -111,7 +111,7 @@ class WallpaperAIService {
         const existing = catalogIndex[fileId];
         if (existing) {
           const lastAnalysed = existing.values[6] ? new Date(existing.values[6]).getTime() : 0;
-          const sameModified = String(existing.values[5] || "") === String(asset.modifiedDate || "");
+          const sameModified = new Date(existing.values[5]).getTime() === new Date(asset.modifiedDate).getTime();
           const fresh = sameModified && lastAnalysed && (now - lastAnalysed) < reanalyseDays * 86400000;
           if (fresh) { skippedRecent++; return; }
         }
