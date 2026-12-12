@@ -8,6 +8,10 @@ The central principle is simple:
 
 > The library stays yours. The rotation engine stays deterministic. AI adds understanding when you enable it.
 
+## Development priorities
+
+See [PRIORITIES.md](PRIORITIES.md) for the current baseline, staging checklist, remaining enhancements and acceptance gates. Validate existing behaviour before enabling additional features.
+
 ## What it does today
 
 - Reads category folders and nested image folders from Google Drive.
