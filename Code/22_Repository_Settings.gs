@@ -23,8 +23,12 @@ class SettingsRepository {
    *
    * @returns {Spreadsheet}
    */
+  static getSpreadsheetId() {
+    return String(PropertiesService.getScriptProperties().getProperty("WH_CONFIG_SPREADSHEET_ID") || CONFIGURATION.settings.configurationSpreadsheetId || "").trim();
+  }
+
   static getSpreadsheet() {
-    return SpreadsheetApp.openById(CONFIGURATION.settings.configurationSpreadsheetId);
+    return SpreadsheetApp.openById(this.getSpreadsheetId());
   }
 
   /**
@@ -60,26 +64,14 @@ class SettingsRepository {
       throw new Error('Profiles sheet is empty.');
     }
 
-    const headers = rows[0];
-
-    for (let row = 1; row < rows.length; row++) {
-      const profile = {};
-
-      headers.forEach((header, index) => {
-        profile[header] = rows[row][index];
-      });
-
-      if (profile['Profile'] === profileId) {
-        const enabled = profile['Enabled'] === true || String(profile['Enabled'] || '').trim().toUpperCase() === 'TRUE';
-        if (!enabled) {
-          throw new Error("Profile '" + profileId + "' is disabled.");
-        }
-
-        return profile;
-      }
-    }
-
-    throw new Error("Profile '" + profileId + "' not found.");
+    const headers = rows[0].map(whText);
+    const key = headers.indexOf("Profile");
+    if (key < 0 || !headers.includes("Enabled") || new Set(headers).size !== headers.length) throw Error("Invalid Profiles headers.");
+    const matches = rows.slice(1).filter(row => whText(row[key]) === profileId);
+    if (matches.length !== 1) throw Error(matches.length ? "Duplicate profile ID." : "Profile not found.");
+    const profile = Object.fromEntries(headers.map((h,i)=>[h,matches[0][i]]));
+    if (!whBool(profile.Enabled)) throw Error("Profile is disabled.");
+    return profile;
   }
 
   /**
@@ -144,16 +136,17 @@ class SettingsRepository {
    * The one-minute cache limits Spreadsheet reads but allows flag changes to
    * propagate quickly. Secrets are never read from this sheet.
    */
-  static getSystemConfig() {
+  static getSystemConfig(fresh = false) {
     const cache = CacheService.getScriptCache();
-    const cacheKey = "WH_SYSTEM_CONFIG_V1";
-    const cached = cache.get(cacheKey);
+    const cacheKey = "WH_SYSTEM_CONFIG_V2_" + this.getSpreadsheetId();
+    const cached = fresh ? null : cache.get(cacheKey);
     if (cached) {
       try { return JSON.parse(cached); } catch (e) {}
     }
 
-    const config = {};
+    const config = Object.create(null), types = Object.create(null);
     WallpaperAIService.getDefaultConfigRows().forEach(row => {
+      types[String(row[0])] = row[2];
       config[String(row[0])] = this.parseSystemConfigValue(row[1], row[2]);
     });
 
@@ -166,11 +159,20 @@ class SettingsRepository {
       const typeCol = headers.indexOf("Type");
       if (keyCol < 0 || valueCol < 0) throw new Error("SystemConfig requires Key and Value headers.");
 
+      const seen = new Set();
       for (let r = 1; r < values.length; r++) {
         const key = String(values[r][keyCol] || "").trim();
         if (!key) continue;
-        const type = typeCol >= 0 ? String(values[r][typeCol] || "STRING") : "STRING";
-        config[key] = this.parseSystemConfigValue(values[r][valueCol], type);
+        if (seen.has(key)) throw Error("Duplicate SystemConfig key: " + key);
+        seen.add(key);
+        const type = typeCol >= 0 ? whText(values[r][typeCol]).toUpperCase() : "";
+        if (!Object.prototype.hasOwnProperty.call(types,key)) continue; // Unknown settings have no runtime effect.
+        if (type && type !== types[key]) throw Error("Invalid SystemConfig type: " + key);
+        const raw = values[r][valueCol];
+        if (raw === "" || raw === null) continue; // Blank means use documented default.
+        if (types[key] === "BOOLEAN" && !["TRUE","FALSE"].includes(String(raw).trim().toUpperCase())) throw Error("Invalid Boolean setting: " + key);
+        if (types[key] === "NUMBER" && !Number.isFinite(Number(raw))) throw Error("Invalid numeric setting: " + key);
+        config[key] = this.parseSystemConfigValue(raw, types[key]);
       }
     }
 
@@ -191,7 +193,7 @@ class SettingsRepository {
   }
 
   static clearSystemConfigCache() {
-    CacheService.getScriptCache().remove("WH_SYSTEM_CONFIG_V1");
+    CacheService.getScriptCache().remove("WH_SYSTEM_CONFIG_V2_" + this.getSpreadsheetId());
   }
 
 }

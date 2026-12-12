@@ -18,5 +18,10 @@ function testWallpaperSmartRules(){
  assert(whEventMatches({Enabled:true,"Profile ID":"ALL",Date:"2020-12-13","Repeat Annually":true},ctx),"annual event");
  assert(whAgentFields({requestId:"request_123",overrideAction:"PAUSE_ROTATION",expiresAt:"2026-12-14T00:00:00Z"},now,30).action==="PAUSE_ROTATION","pause validation");
  let rejected=false;try{whAgentFields({requestId:"request_123",overrideAction:"SET_CATEGORY",targetId:"=formula",expiresAt:"2026-12-14T00:00:00Z"},now,30);}catch(e){rejected=true;}assert(rejected,"formula injection target");
- return {success:true,assertions:15};
+ assert(whCivilDate("2026-02-30")==="","invalid calendar date");
+ assert(whCivilDate("2028-02-29")==="2028-02-29","valid leap date");
+ assert(!whRuleMatches({Enabled:true,"Profile ID":"a","Start Date":"2026-02-30"},ctx),"malformed date rejected");
+ assert(!whRuleMatches({Enabled:true,"Profile ID":"a","Start Date":"2026-12-14","End Date":"2026-12-12"},ctx),"reversed date interval rejected");
+ assert(!whEventMatches({Enabled:true,"Profile ID":"ALL",Date:"2026-02-30","Repeat Annually":true},ctx),"invalid event date");
+ return {success:true,assertions:20};
 }

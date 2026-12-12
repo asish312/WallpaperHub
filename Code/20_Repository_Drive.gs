@@ -7,7 +7,8 @@
  */
 class DriveRepository {
   static getRootFolder() {
-    return DriveApp.getFolderById(CONFIGURATION.drive.rootFolderId);
+    const id = PropertiesService.getScriptProperties().getProperty("WH_DRIVE_ROOT_FOLDER_ID") || CONFIGURATION.drive.rootFolderId;
+    return DriveApp.getFolderById(String(id).trim());
   }
 
   static getCategoriesFolder() {
@@ -59,12 +60,12 @@ class DriveRepository {
     return null;
   }
 
-  static getWallpaperAssets(category) {
+  static getWallpaperAssets(category, fresh = false) {
     const systemConfig = SettingsRepository.getSystemConfig();
     const cacheEnabled = systemConfig.DRIVE_ASSET_CACHE_ENABLED !== false;
     const cacheKey = "WH_DRIVE_ASSETS_V2_" + category.folderId + "_" + category.id;
     const cache = CacheService.getScriptCache();
-    if (cacheEnabled) {
+    if (cacheEnabled && !fresh) {
       const cached = cache.get(cacheKey);
       if (cached) {
         try { return JSON.parse(cached); } catch (e) {}

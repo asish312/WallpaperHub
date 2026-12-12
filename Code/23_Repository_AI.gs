@@ -51,11 +51,13 @@ class AIRepository {
 
   static seedDefaultConfig() {
     const sheet = this.ensureSheet(CONFIGURATION.ai.systemConfigSheetName, AI_SYSTEM_CONFIG_HEADERS);
-    if (sheet.getLastRow() > 1) return;
-    const rows = WallpaperAIService.getDefaultConfigRows();
-    if (rows.length) sheet.getRange(2, 1, rows.length, AI_SYSTEM_CONFIG_HEADERS.length).setValues(rows);
-    const cache = CacheService.getScriptCache();
-    cache.remove("WH_SYSTEM_CONFIG_V1");
+    const last=sheet.getLastRow();
+    const keys=last>1?sheet.getRange(2,1,last-1,1).getValues().flat().map(whText).filter(Boolean):[];
+    if(new Set(keys).size!==keys.length)throw Error("Duplicate SystemConfig keys.");
+    const existing=new Set(keys);
+    const rows=WallpaperAIService.getDefaultConfigRows().filter(row=>!existing.has(row[0]));
+    if(rows.length)sheet.getRange(last+1,1,rows.length,AI_SYSTEM_CONFIG_HEADERS.length).setValues(rows);
+    SettingsRepository.clearSystemConfigCache();
   }
 
   static getQueueSheet() {

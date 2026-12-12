@@ -148,9 +148,11 @@ class WallpaperAIService {
         const attempts = job.attempts + 1;
         AIRepository.updateJob(job.rowNumber, "PROCESSING", attempts, "");
         try {
-          if (!WallpaperSmart.aiAllowed(job.categoryId, config)) throw Error('Category AI processing not permitted.');
+          const liveConfig = SettingsRepository.getSystemConfig(true);
+          this.assertImageAnalysisEnabled(liveConfig);
+          if (!WallpaperSmart.aiAllowed(job.categoryId, liveConfig)) throw Error('Category AI processing not permitted.');
           const category = DriveRepository.getCategory(job.categoryId);
-          if (!category || !DriveRepository.getWallpaperAssets(category).some(a => a.id === job.fileId)) throw Error('Asset is no longer in the authorized category.');
+          if (!category || !DriveRepository.getWallpaperAssets(category, true).some(a => a.id === job.fileId)) throw Error('Asset is no longer in the authorized category.');
           const file = DriveApp.getFileById(job.fileId);
           const blob = file.getBlob();
           const bytes = blob.getBytes();
@@ -161,7 +163,7 @@ class WallpaperAIService {
             throw new Error("Image exceeds AI_MAX_IMAGE_BYTES. Resize the image or increase the configured limit.");
           }
           const result = AIProviderFactory.analyzeImage(
-            blob, this.buildImagePrompt(file.getName(), job.categoryId), config
+            blob, this.buildImagePrompt(file.getName(), job.categoryId), liveConfig
           );
           const confidence = Math.max(0, Math.min(1, Number(result.confidence) || 0));
           const autoApprove = config.AI_AUTO_APPROVE_METADATA === true &&

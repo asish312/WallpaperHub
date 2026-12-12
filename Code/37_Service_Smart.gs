@@ -151,9 +151,13 @@ function whNumber(v,fallback,min,max){if(v===""||v==null)return fallback;const n
 
 function whAllowed(row,profile){const p=whList(row["Allowed Profiles"]);return !p.length||p.includes(profile)||p.includes("ALL");}
 
+function whCivilDate(v){const s=whText(v);if(!/^\d{4}-\d\d-\d\d$/.test(s))return "";const ms=Date.parse(s+"T00:00:00Z");return Number.isFinite(ms)&&new Date(ms).toISOString().slice(0,10)===s?s:"";}
+
+function whNormalizeCell(key,value,zone){if(!(value instanceof Date))return value;if(!Number.isFinite(value.getTime()))return "";if(["Start Time","End Time"].includes(key))return Utilities.formatDate(value,zone,"HH:mm");if(["Start Date","End Date","Date"].includes(key))return Utilities.formatDate(value,zone,"yyyy-MM-dd");return value;}
+
 function whTime(v){if(v instanceof Date)return null;const m=whText(v).match(/^([01]\d|2[0-3]):([0-5]\d)$/);return m?Number(m[1])*60+Number(m[2]):null;}
 
-function whRuleMatches(row,ctx){if(!whBool(row.Enabled)||!["ALL",ctx.profile].includes(whText(row["Profile ID"])))return false;const days=whList(row.Weekdays);const start=whTime(row["Start Time"]),end=whTime(row["End Time"]);if((whText(row["Start Time"])&&start===null)||(whText(row["End Time"])&&end===null))return false;const overnight=start!==null&&end!==null&&start>end;const afterMidnight=overnight&&ctx.minute<end;const day=afterMidnight?ctx.previousDay:ctx.day;const date=afterMidnight?ctx.previousDate:ctx.date;if(days.length&&!days.includes(day))return false;if(row["Start Date"]&&date<row["Start Date"])return false;if(row["End Date"]&&date>row["End Date"])return false;if(overnight)return ctx.minute>=start||ctx.minute<end;return (start===null||ctx.minute>=start)&&(end===null||ctx.minute<end);}
+function whRuleMatches(row,ctx){if(!whBool(row.Enabled)||!["ALL",ctx.profile].includes(whText(row["Profile ID"])))return false;const days=whList(row.Weekdays);const start=whTime(row["Start Time"]),end=whTime(row["End Time"]);if((whText(row["Start Time"])&&start===null)||(whText(row["End Time"])&&end===null))return false;const overnight=start!==null&&end!==null&&start>end;const afterMidnight=overnight&&ctx.minute<end;const day=afterMidnight?ctx.previousDay:ctx.day;const date=afterMidnight?ctx.previousDate:ctx.date;if(days.length&&!days.includes(day))return false;const sd=whCivilDate(row["Start Date"]),ed=whCivilDate(row["End Date"]);if((whText(row["Start Date"])&&!sd)||(whText(row["End Date"])&&!ed)||(sd&&ed&&sd>ed))return false;if(sd&&date<sd)return false;if(ed&&date>ed)return false;if(overnight)return ctx.minute>=start||ctx.minute<end;return (start===null||ctx.minute>=start)&&(end===null||ctx.minute<end);}
 
 function whInstant(v){if(v instanceof Date)return v.getTime();const s=whText(v);return /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)$/.test(s)?Date.parse(s):NaN;}
 
@@ -163,25 +167,32 @@ function whActiveOverrides(rows,profile,now){const own=rows.filter(x=>whText(x["
 
 function whPick(assets,lastId,recent,strategy,cooldown,now,random){if(!assets.length)throw Error("No eligible wallpapers.");const index=assets.findIndex(a=>a.id===lastId);if(strategy!=="SHUFFLE_NO_REPEAT")return assets[(index+1)%assets.length];const recentMap=new Map(recent.map(x=>[x.id,x.at]));const cutoff=now-cooldown*86400000;let pool=assets.filter(a=>a.id!==lastId&&(!recentMap.has(a.id)||recentMap.get(a.id)<cutoff));if(!pool.length){pool=assets.filter(a=>a.id!==lastId).sort((a,b)=>(recentMap.get(a.id)||0)-(recentMap.get(b.id)||0));return pool[0]||assets[0];}return pool[Math.min(pool.length-1,Math.floor(random()*pool.length))];}
 
-function whEventMatches(row,ctx){if(!whBool(row.Enabled)||!["ALL",ctx.profile].includes(whText(row["Profile ID"])))return false;const d=whText(row.Date);if(!/^\d{4}-\d\d-\d\d$/.test(d))return false;return whBool(row["Repeat Annually"])?d.slice(5)===ctx.date.slice(5):d===ctx.date;}
+function whEventMatches(row,ctx){if(!whBool(row.Enabled)||!["ALL",ctx.profile].includes(whText(row["Profile ID"])))return false;const d=whCivilDate(row.Date);if(!d)return false;return whBool(row["Repeat Annually"])?d.slice(5)===ctx.date.slice(5):d===ctx.date;}
 
 function whAgentFields(p,now,maxDays){const action=whText(p.overrideAction),target=whText(p.targetId),id=whText(p.requestId);if(!/^[A-Za-z0-9_-]{8,80}$/.test(id))throw Error("A stable requestId (8-80 safe characters) is required.");if(!["SET_CATEGORY","SET_EXPERIENCE","PAUSE_ROTATION","PIN_WALLPAPER","CANCEL"].includes(action))throw Error("Unsupported override action.");if(action!=="PAUSE_ROTATION"&&!/^[A-Za-z0-9_-]{1,150}$/.test(target))throw Error("Invalid target ID.");if(action==="PAUSE_ROTATION"&&target)throw Error("Pause must not have a target.");if(action==="CANCEL")return {id,action,target,start:"",end:""};const start=p.startAt?whInstant(p.startAt):now,end=whInstant(p.expiresAt);if(!Number.isFinite(start)||!Number.isFinite(end)||end<=Math.max(start,now)||start<now-300000||end>now+maxDays*86400000)throw Error("Invalid override interval or duration.");return {id,action,target,start:new Date(start).toISOString(),end:new Date(end).toISOString()};}
 
 class WallpaperSmart {
   static rows(name, required) {
-    const sheet=SettingsRepository.getSpreadsheet().getSheetByName(name);
+    const ss=SettingsRepository.getSpreadsheet(),sheet=ss.getSheetByName(name);
     if(!sheet){if(required)throw Error("Missing sheet: "+name);return [];}
     const values=sheet.getDataRange().getValues(), headers=values.shift().map(whText);
     const expected=WH_SMART_SCHEMA[name]||[];
     if(expected.some(h=>!headers.includes(h))){if(required)throw Error("Incomplete schema: "+name);return [];}
     if(new Set(headers).size!==headers.length)throw Error("Duplicate headers: "+name);
-    return values.filter(r=>r.some(v=>whText(v))).map(r=>{const row=Object.create(null);headers.forEach((h,i)=>{if(h)row[h]=r[i];});return row;});
+    const zone=ss.getSpreadsheetTimeZone();
+    const result=values.filter(r=>r.some(v=>whText(v))).map(r=>{const row=Object.create(null);headers.forEach((h,i)=>{if(h)row[h]=whNormalizeCell(h,r[i],zone);});return row;});
+    const id=expected[0];
+    if(id && ["Experiences","ContextRules","Overrides","SpecialDates"].includes(name)){const ids=result.map(row=>whText(row[id]));if(ids.some(v=>!v)||new Set(ids).size!==ids.length)throw Error("Blank or duplicate IDs: "+name);}
+    return result;
   }
   static categoryRows() {
     const sheet=SettingsRepository.getCategoriesSheet();
     if(!sheet)throw Error("Missing Categories sheet.");
     const vals=sheet.getDataRange().getValues(), h=vals.shift().map(whText);
-    return vals.map(r=>Object.fromEntries(h.map((key,i)=>[key,r[i]])));
+    if(!h.includes("Category ID")||!h.includes("Enabled")||new Set(h).size!==h.length)throw Error("Invalid Categories headers.");
+    const result=vals.filter(r=>whText(r[h.indexOf("Category ID")])).map(r=>Object.fromEntries(h.map((key,i)=>[key,r[i]])));
+    const ids=result.map(r=>whText(r["Category ID"]));if(new Set(ids).size!==ids.length)throw Error("Duplicate category IDs.");
+    return result;
   }
   static categoryAllowed(categoryId,profileId,rows) {
     const matches=(rows||this.categoryRows()).filter(r=>whText(r["Category ID"])===categoryId);
@@ -280,7 +291,7 @@ class WallpaperSmart {
     return profileId;
   }
   static agentOverride(payload){
-    const config=SettingsRepository.getSystemConfig(),profileId=this.authorizeOverride(payload,config);
+    const config=SettingsRepository.getSystemConfig(true),profileId=this.authorizeOverride(payload,config);
     const now=Date.now(),max=whNumber(config.MAX_OVERRIDE_DURATION_DAYS,30,1,90);
     const req=whAgentFields(payload,now,max);
     const lock=LockService.getScriptLock();if(!lock.tryLock(5000))throw Error("Override busy; retry.");
@@ -328,4 +339,35 @@ function WALLPAPERHUB_MIGRATE_SMART_CONFIG(){
     SettingsRepository.clearSystemConfigCache();
     return {success:true,addedColumns:plans.map(p=>({sheet:p.name,columns:p.missing})),addedConfigKeys:missing.map(r=>r[0])};
   }finally{lock.releaseLock();}
+}
+
+
+/** Editor-only, read-only workbook audit. No image reads, provider calls or row changes. */
+function WALLPAPERHUB_VALIDATE_CONFIG(){
+  const ss=SettingsRepository.getSpreadsheet(),issues=[];
+  const issue=(severity,location,message)=>issues.push({severity,location,message});
+  const table=(name,required)=>{
+    const sh=ss.getSheetByName(name);
+    if(!sh){issue("ERROR",name,"Missing required sheet.");return [];}
+    const v=sh.getDataRange().getValues(),h=v.shift().map(whText);
+    if(required.some(k=>!h.includes(k))||new Set(h).size!==h.length){issue("ERROR",name,"Missing or duplicate headers.");return [];}
+    return v.map((r,i)=>({row:i+2,data:Object.fromEntries(h.map((k,j)=>[k,r[j]]))})).filter(x=>Object.values(x.data).some(whText));
+  };
+  const profiles=table("Profiles",["Profile","Enabled","Default Category","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"].concat(WH_SMART_SCHEMA.Profiles));
+  const cats=table("Categories",["Category ID","Enabled"].concat(WH_SMART_SCHEMA.Categories));
+  const config=table("SystemConfig",AI_SYSTEM_CONFIG_HEADERS);
+  const tables={};
+  ["Experiences","ContextRules","Overrides","SpecialDates","SelectionHistory"].forEach(n=>{tables[n]=table(n,WH_SMART_SCHEMA[n]);});
+  const index=(entries,key,name)=>{const m=new Map();entries.forEach(({row,data})=>{const id=whText(data[key]);if(!id||m.has(id))issue("ERROR",name+"!"+row,"Missing or duplicate "+key);else m.set(id,data);});return m;};
+  const p=index(profiles,"Profile","Profiles"),c=index(cats,"Category ID","Categories"),k=index(config,"Key","SystemConfig"),e=index(tables.Experiences,"Experience ID","Experiences");
+  ["ContextRules","Overrides","SpecialDates"].forEach(n=>index(tables[n],WH_SMART_SCHEMA[n][0],n));
+  WallpaperAIService.getDefaultConfigRows().forEach(r=>{if(!k.has(r[0]))issue("WARNING","SystemConfig","Missing explicit setting "+r[0]+"; runtime default applies.");});
+  try{SettingsRepository.getSystemConfig(true);}catch(err){issue("ERROR","SystemConfig",String(err.message||err));}
+  const checkCategory=(id,loc,profile,enabled)=>{if(!id)return;if(!c.has(id)){issue("ERROR",loc,"Unknown category "+id);return;}if(enabled&&(!whBool(c.get(id).Enabled)||(profile&&!whAllowed(c.get(id),profile))))issue("WARNING",loc,"Category disabled or unavailable for profile: "+id);};
+  profiles.forEach(({row,data})=>{const id=whText(data.Profile);["Default Category","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"].forEach(h=>{const v=whText(data[h]);if(v&&!["OFF","DEFAULT"].includes(v.toUpperCase()))checkCategory(v,"Profiles!"+row+" "+h,id,whBool(data.Enabled));});const ex=whText(data["Default Experience"]);if(ex&&!e.has(ex))issue("ERROR","Profiles!"+row,"Unknown default experience: "+ex);});
+  cats.forEach(({row,data})=>{whList(data["Allowed Profiles"]).filter(id=>id!=="ALL").forEach(id=>{if(!p.has(id))issue("ERROR","Categories!"+row,"Unknown allowed profile: "+id);});});
+  tables.Experiences.forEach(({row,data})=>whList(data["Category IDs"]).forEach(id=>checkCategory(id,"Experiences!"+row,"",whBool(data.Enabled))));
+  ["ContextRules","SpecialDates"].forEach(n=>tables[n].forEach(({row,data})=>{const profile=whText(data["Profile ID"]),cat=whText(data["Category ID"]),ex=whText(data["Experience ID"]);if(profile!=="ALL"&&!p.has(profile))issue("ERROR",n+"!"+row,"Unknown profile.");if(Boolean(cat)===Boolean(ex))issue("ERROR",n+"!"+row,"Specify exactly one category or experience.");if(ex&&!e.has(ex))issue("ERROR",n+"!"+row,"Unknown experience.");checkCategory(cat,n+"!"+row,profile==="ALL"?"":profile,whBool(data.Enabled));}));
+  [CONFIGURATION.ai.jobQueueSheetName,CONFIGURATION.ai.assetCatalogSheetName,CONFIGURATION.ai.feedbackSheetName,CONFIGURATION.ai.peopleSheetName].forEach(n=>{if(!ss.getSheetByName(n))issue("WARNING",n,"Optional AI sheet absent; initialize before enabling AI.");});
+  return {success:!issues.some(x=>x.severity==="ERROR"),profileCount:p.size,categoryCount:c.size,issues};
 }
