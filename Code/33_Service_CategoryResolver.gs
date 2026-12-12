@@ -22,9 +22,10 @@ class CategoryResolver {
     // Manual Override
     //---------------------------------------------------------
 
+    SettingsRepository.getProfile(profileId);
     if (requestedCategoryId) {
 
-      const category = this.getValidCategory(requestedCategoryId);
+      const category = this.getValidCategory(requestedCategoryId, profileId);
 
       if (!this.hasWallpapers(category)) {
         throw new Error(
@@ -69,7 +70,7 @@ class CategoryResolver {
     ) {
 
       const category =
-        this.tryCategory(rawCategoryId);
+        this.tryCategory(rawCategoryId, profileId);
 
       if (category) {
         return category;
@@ -81,14 +82,14 @@ class CategoryResolver {
     // Default Category
     //---------------------------------------------------------
 
-    const defaultCategory = this.tryCategory(profile['Default Category']);
+    const defaultCategory = this.tryCategory(profile['Default Category'], profileId);
     if (defaultCategory) return defaultCategory;
 
     //---------------------------------------------------------
     // First Available Category
     //---------------------------------------------------------
 
-    const fallback = this.findFirstAvailableCategory();
+    const fallback = this.findFirstAvailableCategory(profileId);
     if (fallback) return fallback;
 
     throw new Error(
@@ -100,13 +101,13 @@ class CategoryResolver {
   /**
    * Returns category if valid and contains wallpapers.
    */
-  static tryCategory(categoryId) {
+  static tryCategory(categoryId, profileId) {
 
     if (!categoryId) {
       return null;
     }
 
-    if (!SettingsRepository.isCategoryEnabled(categoryId)) {
+    if (!(profileId ? WallpaperSmart.categoryAllowed(categoryId, profileId) : SettingsRepository.isCategoryEnabled(categoryId))) {
       return null;
     }
 
@@ -128,14 +129,14 @@ class CategoryResolver {
   /**
    * Returns first enabled category containing wallpapers.
    */
-  static findFirstAvailableCategory() {
+  static findFirstAvailableCategory(profileId) {
 
     const categories =
       CategoryService.getCategories();
 
     for (const category of categories) {
 
-      if (!SettingsRepository.isCategoryEnabled(category.id)) {
+      if (!(profileId ? WallpaperSmart.categoryAllowed(category.id, profileId) : SettingsRepository.isCategoryEnabled(category.id))) {
         continue;
       }
 
@@ -163,9 +164,9 @@ class CategoryResolver {
   /**
    * Validates category exists and is enabled.
    */
-  static getValidCategory(categoryId) {
+  static getValidCategory(categoryId, profileId) {
 
-    if (!SettingsRepository.isCategoryEnabled(categoryId)) {
+    if (!(profileId ? WallpaperSmart.categoryAllowed(categoryId, profileId) : SettingsRepository.isCategoryEnabled(categoryId))) {
       throw new Error(
         "Category '" +
         categoryId +

@@ -26,7 +26,7 @@ class WallpaperAIService {
       ["AI_SELECTION_RESERVATION_MINUTES", "15", "NUMBER", "Expiry window for an unconfirmed wallpaper reservation."],
       ["DRIVE_ASSET_CACHE_ENABLED", "TRUE", "BOOLEAN", "Cache Drive asset listings to avoid repeated recursive scans."],
       ["DRIVE_ASSET_CACHE_TTL_SECONDS", "300", "NUMBER", "Drive asset listing cache lifetime in seconds."]
-    ];
+    ].concat(WH_SMART_FLAGS);
   }
 
   static getConfig() {
@@ -102,7 +102,7 @@ class WallpaperAIService {
     const now = Date.now();
 
     categories.forEach(category => {
-      if (!SettingsRepository.isCategoryEnabled(category.id)) return;
+      if (!WallpaperSmart.aiAllowed(category.id, config)) return;
       const assets = DriveRepository.getWallpaperAssets(category);
       assets.forEach(asset => {
         scanned++;
@@ -148,6 +148,9 @@ class WallpaperAIService {
         const attempts = job.attempts + 1;
         AIRepository.updateJob(job.rowNumber, "PROCESSING", attempts, "");
         try {
+          if (!WallpaperSmart.aiAllowed(job.categoryId, config)) throw Error('Category AI processing not permitted.');
+          const category = DriveRepository.getCategory(job.categoryId);
+          if (!category || !DriveRepository.getWallpaperAssets(category).some(a => a.id === job.fileId)) throw Error('Asset is no longer in the authorized category.');
           const file = DriveApp.getFileById(job.fileId);
           const blob = file.getBlob();
           const bytes = blob.getBytes();
@@ -247,10 +250,11 @@ class WallpaperAIService {
 
     const fileId = String(payload.fileId || "").trim();
     const profileId = String(payload.profileId || "default").trim();
+    SettingsRepository.getProfile(profileId);
     if (!fileId) throw new Error("fileId is required.");
 
     const preview = this.getPreview(fileId);
-    if (!SettingsRepository.isCategoryEnabled(preview.categoryId)) {
+    if (!WallpaperSmart.categoryAllowed(preview.categoryId, profileId)) {
       throw new Error("The wallpaper's category is disabled.");
     }
 
@@ -322,6 +326,8 @@ class WallpaperAIService {
         throw new Error("Wallpaper reservation has expired.");
       }
 
+      SettingsRepository.getProfile(profileId);
+      if (!WallpaperSmart.categoryAllowed(reservation.categoryId, profileId)) throw Error('Category no longer permitted.');
       const state = StateRepository.load(profileId);
       state.lastPlayed = state.lastPlayed || {};
       state.lastPlayed[reservation.categoryId] = reservation.fileId;

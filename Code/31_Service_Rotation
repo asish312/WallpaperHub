@@ -1,6 +1,9 @@
 class RotationService {
 static getNextWallpaper(profileId = "default", category) {
 
+    const lock = LockService.getScriptLock();
+    if (!lock.tryLock(5000)) throw Error("Wallpaper rotation busy; retry.");
+    try {
     const state = StateRepository.load(profileId);
 
     const assets = DriveRepository.getWallpaperAssets(category);
@@ -32,10 +35,12 @@ static getNextWallpaper(profileId = "default", category) {
     const asset = assets[index];
 
     state.lastPlayed[category.id] = asset.id;
+    state.activeCategoryId = category.id;
 
     StateRepository.save(profileId, state);
 
     return asset;
+    } finally { lock.releaseLock(); }
 
 }
 }

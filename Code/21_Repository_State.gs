@@ -35,7 +35,9 @@ class StateRepository {
 
     const parsedState = JSON.parse(serializedState);
 
-    return new RotationState(parsedState.mode, parsedState.activeCategoryId, parsedState.lastPlayed);
+    const state = new RotationState(parsedState.mode, parsedState.activeCategoryId, parsedState.lastPlayed);
+    if (Array.isArray(parsedState.recent)) state.recent = parsedState.recent;
+    return state;
   }
 
   /**

@@ -114,3 +114,9 @@ The job queue and asset catalogue use Google Sheets for the initial deployment. 
 ## License
 
 Project-owned software and documentation are licensed under [GNU GPL-3.0-only](LICENSE). Third-party dependencies, image collections, external services and separately licensed materials retain their own terms. This license does not grant rights to private wallpapers or images.
+
+## Smart configuration and profile overrides
+
+An opt-in deterministic Smart layer adds profile-specific experiences, time/weekday rules, special dates, temporary overrides, repeat-aware shuffle and scoped REST override management. See [configuration contract and safe rollout](docs/SMART_CONFIG.md). The existing Shortcut stays unchanged; new flags default off. AI indexing is still independent of the rotation request.
+
+Run `node scripts/test-smart.mjs` for offline regression and syntax checks.

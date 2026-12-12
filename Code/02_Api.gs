@@ -12,8 +12,17 @@ function doGet(e) {
       (e && e.parameter && e.parameter.categoryId) ||
       null;
 
+    const config = SettingsRepository.getSystemConfig();
+    if (config.LEGACY_AUTH_REQUIRED === true) {
+      const expected = PropertiesService.getScriptProperties().getProperty("WH_LEGACY_API_TOKEN");
+      if (!expected || String((e && e.parameter && e.parameter.apiToken) || "") !== expected) throw Error("Unauthorized legacy request.");
+    }
     switch (action) {
       case 'next': {
+        const profile = SettingsRepository.getProfile(profileId);
+        if (config.SMART_ROTATION_ENABLED === true && ["SMART","AI_ENHANCED"].includes(whText(profile["Operating Mode"]))) {
+          return ResponseBuilder.success(WallpaperSmart.next(profileId,profile,categoryId,config));
+        }
         const category = CategoryResolver.resolve(profileId, categoryId);
 
         // Skip today's wallpaper rotation
@@ -33,6 +42,7 @@ function doGet(e) {
         return ResponseBuilder.success(CategoryService.getCategories());
 
       case 'status':
+        SettingsRepository.getProfile(profileId);
         return ResponseBuilder.success(StateRepository.load(profileId));
 
       default:
@@ -52,6 +62,7 @@ function doPost(e) {
 
   try {
     const payload = JSON.parse(rawBody);
+    if (payload.action === "manageOverride") return ResponseBuilder.success(WallpaperSmart.agentOverride(payload));
     const agentActions = [
       "capabilities", "aiStatus", "searchWallpapers", "previewWallpaper",
       "reserveWallpaper", "confirmWallpaperApplied", "recordFeedback",
